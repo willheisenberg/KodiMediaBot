@@ -443,3 +443,37 @@ async def test_on_button_cancel_reconnect_deletes_its_own_message(mock_ui):
 
     mock_ui.queue_state.clear_radio_reconnect_state.assert_called_once()
     assert mock_ui.delete_message_if_present.call_args[0][1:] == (123, 777)
+
+
+def _callback_update(data):
+    update = MagicMock()
+    update.callback_query.data = data
+    update.callback_query.answer = AsyncMock()
+    update.effective_chat.id = 123
+    update.effective_user.id = 789
+    return update
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("data, store_key, items", [
+    ("play_fav:0", "favourites", [{"title": "Frisky", "target": "pvr://x"}]),
+    ("play_tv:0", "tv_results", [{"name": "ARD", "url": "pvr://y"}]),
+    ("play_radio:0", "radio_results", [{"name": "FIP", "url": "http://z"}]),
+])
+async def test_slow_station_start_still_closes_the_menu_when_answer_expired(
+    mock_ui, data, store_key, items
+):
+    # A slow start (Player.Open timeout + polling) can outlive the callback
+    # query; the menu must be gone even when q.answer then raises.
+    update = _callback_update(data)
+    update.callback_query.message.message_id = 4242
+    update.callback_query.answer.side_effect = Exception("Query is too old")
+    ctx = MagicMock()
+    ctx.user_data = {store_key: items}
+    mock_ui.queue_state.play_radio.return_value = True
+
+    with pytest.raises(Exception, match="too old"):
+        await ui_callbacks.on_button(update, ctx)
+
+    assert mock_ui.delete_message_if_present.call_args[0][1:] == (123, 4242)
+    assert store_key not in ctx.user_data

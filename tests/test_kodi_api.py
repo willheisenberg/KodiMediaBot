@@ -312,3 +312,46 @@ def test_audio_only_playback_matches_its_queue_item():
     url = "plugin://plugin.video.youtube/play/?video_id=82O6yOy_XwE"
     item = {"file": url + "&audio_only=true"}
     assert kodi_api.kodi_item_matches_queue(item, {"url": url}) is True
+
+
+class TestPlayFavouriteTarget:
+    """Player.Open on a PVR/IPTV channel can outlast the 5 s HTTP timeout
+    while Kodi still starts the stream; a timeout alone is no failure."""
+
+    def _run(self, open_result, active_players):
+        def fake_call(method, params=None):
+            if method == "Player.Open":
+                return open_result
+            if method == "Player.GetActivePlayers":
+                return {"result": active_players.pop(0) if active_players else []}
+            return {"result": "OK"}
+
+        clock = [1000.0]
+
+        def fake_sleep(seconds):
+            clock[0] += seconds
+
+        with patch.object(kodi_api, "stop_player_and_clear_playlists"), \
+                patch.object(kodi_api, "kodi_call", side_effect=fake_call), \
+                patch.object(kodi_api.time, "time", lambda: clock[0]), \
+                patch.object(kodi_api.time, "sleep", fake_sleep):
+            return kodi_api.play_favourite_target("pvr://channels/radio/x", "X")
+
+    def test_success(self):
+        assert self._run({"result": "OK"}, []) is True
+
+    def test_timeout_but_kodi_starts_playing_counts_as_success(self):
+        timeout = {"error": {"message": "Read timed out.", "type": "ReadTimeout"}}
+        players = [[], [{"playerid": 0, "type": "audio"}]]
+
+        assert self._run(timeout, players) is True
+
+    def test_timeout_and_nothing_plays_is_a_failure(self):
+        timeout = {"error": {"message": "Read timed out.", "type": "ReadTimeout"}}
+
+        assert self._run(timeout, []) is False
+
+    def test_kodi_error_is_a_failure_without_waiting(self):
+        error = {"error": {"code": -32602, "message": "Invalid params."}}
+
+        assert self._run(error, [[{"playerid": 0, "type": "audio"}]]) is False

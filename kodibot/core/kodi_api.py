@@ -196,7 +196,29 @@ def play_favourite_target(target, title=None):
     
     # We use the simplest item structure as Kodi can be picky about extra properties for raw URLs.
     res = kodi_call("Player.Open", {"item": {"file": target}})
-    return "error" not in res
+    error = res.get("error")
+    if not error:
+        return True
+    # Player.Open on a PVR/IPTV channel answers only once the stream is open,
+    # which can outlast the HTTP timeout while Kodi still starts playing.
+    # The player was stopped just above, so an active player now is ours.
+    if error.get("type") == "ReadTimeout":
+        return _wait_for_any_player_active(PLAY_OPEN_TIMEOUT_GRACE_S)
+    return False
+
+
+# How long to keep looking for playback after Player.Open timed out.
+PLAY_OPEN_TIMEOUT_GRACE_S = 6.0
+
+
+def _wait_for_any_player_active(timeout_s, interval_s=0.5):
+    deadline = time.time() + timeout_s
+    while True:
+        if get_active_players():
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(interval_s)
 
 
 

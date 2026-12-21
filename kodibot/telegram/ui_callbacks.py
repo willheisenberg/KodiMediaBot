@@ -1185,12 +1185,13 @@ async def on_button(update, ctx):
             ok = await asyncio.to_thread(UI.queue_state.play_radio, fav.get("target"), fav.get("title"))
             if ok:
                 UI.queue_state.set_last_played_radio(fav.get("target"), fav.get("title"))
-                await q.answer(text=t("playing_favourite", title=fav["title"]))
                 if q.message:
                     await UI.delete_message_if_present(ctx, chat_id, q.message.message_id)
                 ctx.user_data["await_favourite_index"] = False
                 ctx.user_data.pop("await_favourite_msg_id", None)
                 ctx.user_data.pop("favourites", None)
+                # Answer last: a slow start can outlive the callback query.
+                await q.answer(text=t("playing_favourite", title=fav["title"]))
             else:
                 await q.answer(text=t("favourite_play_failed"))
         else:
@@ -1208,12 +1209,13 @@ async def on_button(update, ctx):
             ok = await asyncio.to_thread(UI.queue_state.play_radio, url, name)
             if ok:
                 UI.queue_state.set_last_played_radio(url, name)
-                await q.answer(text=t("playing_channel", name=name))
                 if q.message:
                     await UI.delete_message_if_present(ctx, chat_id, q.message.message_id)
                 ctx.user_data["await_tv_search"] = False
                 ctx.user_data.pop("await_tv_search_msg_id", None)
                 ctx.user_data.pop("tv_results", None)
+                # Answer last: a slow start can outlive the callback query.
+                await q.answer(text=t("playing_channel", name=name))
             else:
                 await q.answer(text=t("channel_play_failed"))
         else:
@@ -1466,12 +1468,13 @@ async def on_button(update, ctx):
             ok = await asyncio.to_thread(UI.queue_state.play_radio, url, name)
             if ok:
                 UI.queue_state.set_last_played_radio(url, name)
-                await q.answer(text=t("playing_radio", name=name))
                 if q.message:
                     await UI.delete_message_if_present(ctx, chat_id, q.message.message_id)
                 ctx.user_data["await_radio_index"] = False
                 ctx.user_data.pop("await_radio_index_msg_id", None)
                 ctx.user_data.pop("radio_results", None)
+                # Answer last: a slow start can outlive the callback query.
+                await q.answer(text=t("playing_radio", name=name))
             else:
                 await q.answer(text=t("radio_play_failed"))
         else:
