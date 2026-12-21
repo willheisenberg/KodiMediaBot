@@ -250,6 +250,24 @@ async def handle_unexpected_radio_stop(url, title):
     RECONNECT_TASK = asyncio.create_task(run_reconnect_loop(chat_id, url, title))
 
 
+def cancel_timeout_tasks():
+    """Cancel the long sleepers started via application.create_task.
+
+    Application.stop() waits for every such task before post_stop or
+    post_shutdown run, so a pending 300 s prompt timeout would otherwise
+    hold a bot restart back for minutes.
+    """
+    for store in (
+        S.PROMPT_TIMEOUT_TASKS,
+        S.PENDING_TIMEOUT_TASKS,
+        S.IMAGE_GROUP_TASKS,
+        S.HA_MENU_TIMEOUT_TASKS,
+    ):
+        for task in list(store.values()):
+            if task is not None and not task.done():
+                task.cancel()
+
+
 async def run_reconnect_loop(chat_id, url, title):
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     
@@ -1011,15 +1029,7 @@ def run(token: str):
             RECONNECT_TASK.cancel()
         RECONNECT_TASK = None
 
-        for task in list(S.PROMPT_TIMEOUT_TASKS.values()):
-            if task is not None and not task.done():
-                task.cancel()
-        for task in list(S.PENDING_TIMEOUT_TASKS.values()):
-            if task is not None and not task.done():
-                task.cancel()
-        for task in list(S.IMAGE_GROUP_TASKS.values()):
-            if task is not None and not task.done():
-                task.cancel()
+        cancel_timeout_tasks()
         for task in (S.LIST_REFRESH_TASK, S.WS_LISTENER_TASK):
             if task is not None and not task.done():
                 task.cancel()

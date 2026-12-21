@@ -823,6 +823,41 @@ class TestButtonReference:
         assert markup.inline_keyboard[-2][0].callback_data == "help:show"
         assert markup.inline_keyboard[-1][0].callback_data == "controls:back"
 
+    def test_controls_panel_has_power_next_to_buttons(self):
+        markup = panel.control_panel(mode="controls")
+
+        row = next(r for r in markup.inline_keyboard if r[0].callback_data == "help:show")
+        assert row[1].text == panel.t("power")
+        assert row[1].callback_data == "power:menu"
+
+    def test_power_panel_lists_three_actions_and_back(self):
+        markup = panel.control_panel(mode="power")
+
+        cbs = [b.callback_data for row in markup.inline_keyboard for b in row]
+        assert cbs == ["power:ask:bot", "power:ask:kodi", "power:ask:reboot", "power:back"]
+
+    def test_power_confirm_panel_carries_the_action(self):
+        markup = panel.control_panel(mode="power_confirm:kodi")
+
+        header, buttons = markup.inline_keyboard
+        assert header[0].text == panel.t("power_confirm_kodi")
+        assert header[0].callback_data == "power:noop"
+        assert [(b.text, b.callback_data) for b in buttons] == [
+            (panel.t("yes"), "power:do:kodi"),
+            (panel.t("cancel"), "power:menu"),
+        ]
+
+    def test_set_panel_menu_mode_accepts_power_modes(self):
+        for mode, expected in (
+            ("power", "power"),
+            ("power_confirm:reboot", "power_confirm:reboot"),
+            ("power_confirm:evil", "main"),
+            ("bogus", "main"),
+        ):
+            panel.set_panel_menu_mode(5, mode)
+            assert panel.panel_menu_mode(5) == expected
+        panel.S.PANEL_MENU_MODE.pop(5, None)
+
     def test_main_panel_has_no_help_button(self, monkeypatch):
         monkeypatch.setattr(panel.ha, "ha_available", lambda: False)
 
@@ -994,3 +1029,28 @@ def test_current_button_has_no_play_symbol(monkeypatch):
     for lang in ("en", "de"):
         monkeypatch.setattr(i18n, "LANG", lang)
         assert "▶" not in i18n.t("list_current")
+
+
+def test_cancel_timeout_tasks_cancels_every_kind():
+    async def run():
+        def sleeper():
+            return asyncio.ensure_future(asyncio.sleep(300))
+
+        stores = (
+            panel.S.PROMPT_TIMEOUT_TASKS,
+            panel.S.PENDING_TIMEOUT_TASKS,
+            panel.S.IMAGE_GROUP_TASKS,
+            panel.S.HA_MENU_TIMEOUT_TASKS,
+        )
+        tasks = []
+        for i, store in enumerate(stores):
+            store[f"k{i}"] = sleeper()
+            tasks.append(store[f"k{i}"])
+        from kodibot.telegram import ui
+        ui.cancel_timeout_tasks()
+        await asyncio.sleep(0)
+        for store in stores:
+            store.clear()
+        return [t.cancelled() for t in tasks]
+
+    assert asyncio.run(run()) == [True, True, True, True]

@@ -70,6 +70,22 @@ instead of creating another panel.
 - `/resetpanel` deletes and recreates the queue list and control panel. It also
   stops playback and clears the queue; it is not only a visual refresh.
 
+`🎛 Controls` → `⏻ Power` opens a page with three restarts, each asked once
+more with ✅ Yes / ❌ Cancel before it runs:
+
+- `🤖 Restart bot` saves the UI state and ends the bot process. Docker starts it
+  again, so the container needs `restart: unless-stopped` (as in
+  `docker-compose.local-bot-api.yml`).
+- `🎬 Restart Kodi` runs `systemctl --no-block restart kodi` on `KODI_HOST`
+  over SSH (the same key as in *SSH key setup* below). Going through systemd
+  also works when Kodi hangs, which `Application.Quit` does not.
+- `🔁 Reboot LibreELEC` sends `System.Reboot`; all containers come back on boot.
+
+For the reboot, Kodi often goes down before it answers, so a lost connection
+counts as success; only an explicit refusal from Kodi shows "⚠ Command failed".
+For the Kodi restart, a failed SSH call shows that message. Anyone in the chat
+can use these buttons; the confirmation is the only safeguard.
+
 The optional `PANEL_SHOW_*` flags remove their matching button rows. Hifi,
 AirPlay and volume status text is hidden by the same flags. When those status
 fields are hidden, a neutral divider keeps the inline keyboard at a stable width.

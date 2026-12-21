@@ -355,3 +355,55 @@ class TestPlayFavouriteTarget:
         error = {"error": {"code": -32602, "message": "Invalid params."}}
 
         assert self._run(error, [[{"playerid": 0, "type": "audio"}]]) is False
+
+
+class TestPowerCommands:
+    """Kodi often goes down before it answers; only an explicit JSON-RPC
+    refusal (an error with a code) counts as failure."""
+
+    def _run(self, func, response):
+        with patch.object(kodi_api, "kodi_call", return_value=response) as call:
+            return func(), call
+
+    def test_reboot_system_sends_system_reboot(self):
+        ok, call = self._run(kodi_api.reboot_system, {"result": "OK"})
+
+        assert ok is True
+        call.assert_called_once_with("System.Reboot")
+
+    def test_connection_lost_before_the_answer_counts_as_success(self):
+        timeout = {"error": {"message": "Read timed out.", "type": "ReadTimeout"}}
+
+        assert self._run(kodi_api.reboot_system, timeout)[0] is True
+
+    def test_kodi_refusal_is_a_failure(self):
+        refused = {"error": {"code": -32100, "message": "Failed to execute method."}}
+
+        assert self._run(kodi_api.reboot_system, refused)[0] is False
+
+
+class TestRestartKodi:
+    """Kodi accepted Application.Quit on 21 Dec 2026 and then never exited;
+    a restart is needed exactly when Kodi hangs, so it goes through systemd."""
+
+    def test_restarts_the_service_over_ssh_without_touching_jsonrpc(self):
+        with patch.object(kodi_api.subprocess, "run") as run, \
+                patch.object(kodi_api, "kodi_call") as call:
+            assert kodi_api.restart_kodi() is True
+
+        call.assert_not_called()
+        cmd = run.call_args[0][0]
+        assert cmd[0] == "ssh"
+        assert f"root@{kodi_api.CFG.kodi_host}" in cmd
+        assert cmd[-1] == "systemctl --no-block restart kodi"
+        assert run.call_args[1]["check"] is True
+
+    def test_ssh_failure_is_a_failure(self):
+        err = kodi_api.subprocess.CalledProcessError(255, "ssh")
+        with patch.object(kodi_api.subprocess, "run", side_effect=err):
+            assert kodi_api.restart_kodi() is False
+
+    def test_ssh_timeout_is_a_failure(self):
+        err = kodi_api.subprocess.TimeoutExpired("ssh", 10)
+        with patch.object(kodi_api.subprocess, "run", side_effect=err):
+            assert kodi_api.restart_kodi() is False

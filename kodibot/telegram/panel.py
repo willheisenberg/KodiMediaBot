@@ -162,8 +162,19 @@ def panel_menu_mode(chat_id=None):
     return S.PANEL_MENU_MODE.get(chat_id, "main")
 
 
+# Restart targets of the power page, in button order.
+POWER_ACTIONS = ("bot", "kodi", "reboot")
+
+
+def _valid_panel_mode(mode):
+    if mode in {"main", "controls", "visual", "ha", "power"}:
+        return True
+    prefix, _, action = (mode or "").partition(":")
+    return prefix == "power_confirm" and action in POWER_ACTIONS
+
+
 def set_panel_menu_mode(chat_id, mode):
-    S.PANEL_MENU_MODE[chat_id] = mode if mode in {"main", "controls", "visual", "ha"} else "main"
+    S.PANEL_MENU_MODE[chat_id] = mode if _valid_panel_mode(mode) else "main"
 
 
 def build_main_control_panel(play_label):
@@ -262,9 +273,31 @@ def build_controls_panel():
              if visuals_enabled() else []),
         [
             InlineKeyboardButton(t("buttons"), callback_data="help:show"),
+            InlineKeyboardButton(t("power"), callback_data="power:menu"),
         ],
         [
             InlineKeyboardButton(t("back"), callback_data="controls:back"),
+        ],
+    ]
+
+
+def build_power_panel():
+    rows = [
+        [InlineKeyboardButton(t(f"power_{action}"), callback_data=f"power:ask:{action}")]
+        for action in POWER_ACTIONS
+    ]
+    rows.append([InlineKeyboardButton(t("back"), callback_data="power:back")])
+    return rows
+
+
+def build_power_confirm_panel(action):
+    """Ask before a restart.  "Yes" names the action itself, so it still
+    works when the panel mode was lost to a bot restart."""
+    return [
+        [InlineKeyboardButton(t(f"power_confirm_{action}"), callback_data="power:noop")],
+        [
+            InlineKeyboardButton(t("yes"), callback_data=f"power:do:{action}"),
+            InlineKeyboardButton(t("cancel"), callback_data="power:menu"),
         ],
     ]
 
@@ -312,6 +345,10 @@ def control_panel(chat_id=None, *, mode=None):
         rows = build_visual_panel()
     elif resolved_mode == "controls":
         rows = build_controls_panel()
+    elif resolved_mode == "power":
+        rows = build_power_panel()
+    elif resolved_mode.startswith("power_confirm:") and _valid_panel_mode(resolved_mode):
+        rows = build_power_confirm_panel(resolved_mode.split(":", 1)[1])
     else:
         rows = build_main_control_panel(play_label)
     return InlineKeyboardMarkup(rows)

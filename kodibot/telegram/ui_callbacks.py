@@ -8,6 +8,7 @@ from kodibot.telegram import state as S
 from kodibot.telegram import yt_subtitles
 from kodibot.core import kodi_library, opensubtitles, partyvideo, radio_browser, spektra
 from kodibot.telegram.i18n import repeat_mode_label, state_label, store_message, t
+from kodibot.telegram.panel import POWER_ACTIONS
 from kodibot.telegram.languages import LANG_MAP
 
 log = logging.getLogger(__name__)
@@ -326,6 +327,56 @@ def visual_command_disabled(cmd):
     if cmd == "visual:spektra":
         return not UI.CFG.spektra_enabled
     return not UI.CFG.partyvideo_enabled
+
+
+_POWER_DONE_TEXT = {
+    "bot": "power_restarting_bot",
+    "kodi": "power_restarting_kodi",
+    "reboot": "power_rebooting",
+}
+
+
+async def _handle_power(ctx, chat_id, q, cmd):
+    """Power page: power:menu|back|noop, power:ask:<action>, power:do:<action>.
+
+    power:do carries its action, so a confirmation keeps working even when
+    the panel mode was lost to a bot restart.
+    """
+    parts = cmd.split(":")
+    step = parts[1] if len(parts) > 1 else ""
+    action = parts[2] if len(parts) > 2 else ""
+    if step in ("menu", "back"):
+        UI.set_panel_menu_mode(chat_id, "power" if step == "menu" else "controls")
+        await UI.update_now_playing_message(ctx, chat_id)
+        await q.answer()
+        return
+    if step not in ("ask", "do") or action not in POWER_ACTIONS:
+        await q.answer()
+        return
+    if step == "ask":
+        UI.set_panel_menu_mode(chat_id, f"power_confirm:{action}")
+        await UI.update_now_playing_message(ctx, chat_id)
+        await q.answer()
+        return
+
+    UI.set_panel_menu_mode(chat_id, "main")
+    await UI.update_now_playing_message(ctx, chat_id)
+    if action == "bot":
+        UI.save_ui_state()
+        await q.answer(text=t(_POWER_DONE_TEXT[action]))
+        # run_polling returns, the process ends and Docker
+        # (restart: unless-stopped) starts the container again.
+        log.info("POWER restart bot chat_id=%s", chat_id)
+        UI.cancel_timeout_tasks()
+        ctx.application.stop_running()
+        return
+    # Kodi going down stops the player; a registered radio would read that
+    # as a dropout and start the reconnect loop against a Kodi that is gone.
+    UI.queue_state.clear_radio_reconnect_state()
+    command = UI.kodi_api.restart_kodi if action == "kodi" else UI.kodi_api.reboot_system
+    log.info("POWER %s chat_id=%s", action, chat_id)
+    ok = await asyncio.to_thread(command)
+    await q.answer(text=t(_POWER_DONE_TEXT[action] if ok else "power_failed"))
 
 
 async def on_button(update, ctx):
@@ -901,6 +952,9 @@ async def on_button(update, ctx):
         UI.set_panel_menu_mode(chat_id, "main")
         await UI.update_now_playing_message(ctx, chat_id)
         await q.answer()
+        return
+    elif cmd.startswith("power:"):
+        await _handle_power(ctx, chat_id, q, cmd)
         return
     elif cmd == "visual:menu":
         UI.set_panel_menu_mode(chat_id, "visual")

@@ -477,3 +477,100 @@ async def test_slow_station_start_still_closes_the_menu_when_answer_expired(
 
     assert mock_ui.delete_message_if_present.call_args[0][1:] == (123, 4242)
     assert store_key not in ctx.user_data
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("data, mode", [
+    ("power:menu", "power"),
+    ("power:back", "controls"),
+    ("power:ask:kodi", "power_confirm:kodi"),
+])
+async def test_power_navigation_switches_panel_page(mock_ui, data, mode):
+    await ui_callbacks.on_button(_callback_update(data), MagicMock())
+
+    mock_ui.set_panel_menu_mode.assert_called_once_with(123, mode)
+    mock_ui.update_now_playing_message.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_power_do_kodi_restarts_kodi_without_a_confirm_mode(mock_ui):
+    # Stateless: works even when the confirm page was lost to a restart.
+    update = _callback_update("power:do:kodi")
+    mock_ui.kodi_api.restart_kodi.return_value = True
+
+    await ui_callbacks.on_button(update, MagicMock())
+
+    mock_ui.kodi_api.restart_kodi.assert_called_once_with()
+    mock_ui.set_panel_menu_mode.assert_called_once_with(123, "main")
+    update.callback_query.answer.assert_any_call(text=ui_callbacks.t("power_restarting_kodi"))
+
+
+@pytest.mark.asyncio
+async def test_power_do_reboot_reports_success_and_failure(mock_ui):
+    update = _callback_update("power:do:reboot")
+    mock_ui.kodi_api.reboot_system.return_value = True
+    await ui_callbacks.on_button(update, MagicMock())
+    update.callback_query.answer.assert_any_call(text=ui_callbacks.t("power_rebooting"))
+
+    update = _callback_update("power:do:reboot")
+    mock_ui.kodi_api.reboot_system.return_value = False
+    await ui_callbacks.on_button(update, MagicMock())
+    update.callback_query.answer.assert_any_call(text=ui_callbacks.t("power_failed"))
+
+
+@pytest.mark.asyncio
+async def test_power_do_bot_saves_state_answers_then_stops(mock_ui):
+    update = _callback_update("power:do:bot")
+    ctx = MagicMock()
+    order = []
+    mock_ui.save_ui_state.side_effect = lambda: order.append("save")
+    update.callback_query.answer.side_effect = lambda **kw: order.append("answer")
+    ctx.application.stop_running.side_effect = lambda: order.append("stop")
+
+    await ui_callbacks.on_button(update, ctx)
+
+    update.callback_query.answer.assert_any_call(text=ui_callbacks.t("power_restarting_bot"))
+    assert order.index("save") < order.index("stop")
+    assert order.index("answer") < order.index("stop")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("data", ["power:do:evil", "power:ask:evil"])
+async def test_power_unknown_action_does_nothing(mock_ui, data):
+    ctx = MagicMock()
+
+    await ui_callbacks.on_button(_callback_update(data), ctx)
+
+    mock_ui.set_panel_menu_mode.assert_not_called()
+    mock_ui.kodi_api.restart_kodi.assert_not_called()
+    mock_ui.kodi_api.reboot_system.assert_not_called()
+    ctx.application.stop_running.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_power_do_bot_cancels_timeout_tasks_before_stopping(mock_ui):
+    # Application.stop() waits for every create_task task; a 300 s prompt
+    # timeout would hold the restart back for five minutes.
+    update = _callback_update("power:do:bot")
+    ctx = MagicMock()
+    order = []
+    mock_ui.cancel_timeout_tasks.side_effect = lambda: order.append("cancel")
+    ctx.application.stop_running.side_effect = lambda: order.append("stop")
+
+    await ui_callbacks.on_button(update, ctx)
+
+    assert order == ["cancel", "stop"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action, command", [("kodi", "restart_kodi"), ("reboot", "reboot_system")])
+async def test_power_do_kodi_or_reboot_disarms_radio_reconnect_first(mock_ui, action, command):
+    # Kodi going down stops the player; with a radio registered that would
+    # look like a dropout and start the reconnect loop.
+    order = []
+    mock_ui.queue_state.clear_radio_reconnect_state.side_effect = lambda: order.append("clear")
+    getattr(mock_ui.kodi_api, command).side_effect = lambda: order.append(command) or True
+
+    await ui_callbacks.on_button(_callback_update(f"power:do:{action}"), MagicMock())
+
+    assert order == ["clear", command]

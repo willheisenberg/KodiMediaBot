@@ -223,6 +223,36 @@ def _wait_for_any_player_active(timeout_s, interval_s=0.5):
 
 
 
+def _power_command(method):
+    # Kodi often goes down before it answers, which surfaces as a timeout or
+    # a dropped connection.  Only an explicit refusal carries a JSON-RPC code.
+    error = kodi_call(method).get("error")
+    return not (error and "code" in error)
+
+
+def restart_kodi():
+    """Restart kodi.service on the LibreELEC host over SSH.
+
+    Not Application.Quit: Kodi accepted that and then never exited, and a
+    restart is needed exactly when Kodi hangs.  --no-block returns at once
+    instead of waiting the ~10 s Kodi takes to shut down.
+    """
+    ssh_cmd = [
+        "ssh", "-o", "StrictHostKeyChecking=no", "-o", "BatchMode=yes",
+        f"root@{CFG.kodi_host}", "systemctl --no-block restart kodi",
+    ]
+    try:
+        subprocess.run(ssh_cmd, check=True, timeout=10)
+    except Exception as e:
+        log.error("Kodi restart over SSH failed: %s", e)
+        return False
+    return True
+
+
+def reboot_system():
+    return _power_command("System.Reboot")
+
+
 def add_to_favourites(title, path, thumbnail=None):
     params = {
         "title": title,
