@@ -387,13 +387,17 @@ def button_reference_markup():
     )
 
 
-async def hide_button_reference(ctx, chat_id):
-    """Remove the button reference image if one is on screen."""
-    msg_id = S.HELP_MSG_ID.pop(chat_id, None)
-    if not msg_id:
-        return False
-    await delete_message_if_present(ctx, chat_id, msg_id)
-    return True
+async def hide_button_reference(ctx, chat_id, pressed_msg_id=None):
+    """Remove the button reference image if one is on screen.
+
+    ``pressed_msg_id`` is the image whose hide button was pressed.  The
+    tracked id lives only in memory, so after a bot restart that image is
+    no longer known and would otherwise stay in the chat for good.
+    """
+    msg_ids = {S.HELP_MSG_ID.pop(chat_id, None), pressed_msg_id} - {None}
+    for msg_id in msg_ids:
+        await delete_message_if_present(ctx, chat_id, msg_id)
+    return bool(msg_ids)
 
 
 async def show_button_reference(ctx, chat_id):

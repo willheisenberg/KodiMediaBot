@@ -868,6 +868,29 @@ class TestButtonReference:
         assert ctx.bot.deleted == [42]
         assert 7 not in panel.S.HELP_MSG_ID
 
+    def test_hide_deletes_the_pressed_message_after_a_restart(self):
+        # The id lives only in memory; after a bot restart the image's own
+        # hide button must still remove it.
+        ctx = self._ctx()
+
+        assert asyncio.run(panel.hide_button_reference(ctx, 7, 99)) is True
+        assert ctx.bot.deleted == [99]
+
+    def test_hide_from_a_stale_image_also_drops_the_tracked_one(self):
+        ctx = self._ctx(message_id=42)
+        asyncio.run(panel.show_button_reference(ctx, 7))
+
+        assert asyncio.run(panel.hide_button_reference(ctx, 7, 30)) is True
+        assert sorted(ctx.bot.deleted) == [30, 42]
+        assert 7 not in panel.S.HELP_MSG_ID
+
+    def test_hide_deletes_a_tracked_pressed_message_only_once(self):
+        ctx = self._ctx(message_id=42)
+        asyncio.run(panel.show_button_reference(ctx, 7))
+
+        asyncio.run(panel.hide_button_reference(ctx, 7, 42))
+        assert ctx.bot.deleted == [42]
+
     def test_hide_without_a_visible_image_is_a_no_op(self):
         ctx = self._ctx()
 

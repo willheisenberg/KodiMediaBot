@@ -399,6 +399,10 @@ async def on_button(update, ctx):
         # CANCEL_RECONNECT_CB and resets LAST_PLAYED_RADIO/EXPECTED_STOP so the
         # next WS stop is not mistaken for an unexpected drop.
         UI.queue_state.clear_radio_reconnect_state()
+        # The task deletes its message when cancelled, but after a restart
+        # there is no task left, so the button removes its own message.
+        if q.message:
+            await UI.delete_message_if_present(ctx, chat_id, q.message.message_id)
         await q.answer(text=t("reconnection_cancelled"))
         sent = True
         skip_cleanup = True
@@ -1000,7 +1004,8 @@ async def on_button(update, ctx):
             await q.answer(text=t("button_reference_unavailable"))
         return
     elif cmd == "help:hide":
-        await UI.hide_button_reference(ctx, chat_id)
+        pressed_id = q.message.message_id if q.message else None
+        await UI.hide_button_reference(ctx, chat_id, pressed_id)
         await q.answer()
         return
     elif cmd == "ha:back":

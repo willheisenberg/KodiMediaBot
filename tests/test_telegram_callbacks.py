@@ -188,12 +188,15 @@ async def test_on_button_help_hide_removes_the_reference(mock_ui):
     update.callback_query.answer = AsyncMock()
     update.effective_chat.id = 123
     update.effective_user.id = 789
+    update.callback_query.message.message_id = 555
     mock_ui.hide_button_reference = AsyncMock(return_value=True)
 
     await ui_callbacks.on_button(update, MagicMock())
 
     mock_ui.hide_button_reference.assert_called_once()
     assert mock_ui.hide_button_reference.call_args[0][1] == 123
+    # The pressed message itself goes, tracked or not (state is lost on restart).
+    assert mock_ui.hide_button_reference.call_args[0][2] == 555
 
 
 def _episode_playback(mock_ui, goto_status, queue=()):
@@ -422,3 +425,21 @@ async def test_soundcloud_percent_seek_says_it_is_preparing(mock_ui):
     await ui_callbacks.on_button(update, ctx)
 
     update.callback_query.answer.assert_any_call(text=ui_callbacks.t("seek_preparing"))
+
+
+@pytest.mark.asyncio
+async def test_on_button_cancel_reconnect_deletes_its_own_message(mock_ui):
+    # The reconnect task normally deletes the message; after a bot restart
+    # that task is gone and the button would otherwise do nothing.
+    update = MagicMock()
+    update.callback_query.data = "cancel_reconnect"
+    update.callback_query.answer = AsyncMock()
+    update.callback_query.message.message_id = 777
+    update.effective_chat.id = 123
+    update.effective_user.id = 789
+    mock_ui.delete_message_if_present = AsyncMock()
+
+    await ui_callbacks.on_button(update, MagicMock())
+
+    mock_ui.queue_state.clear_radio_reconnect_state.assert_called_once()
+    assert mock_ui.delete_message_if_present.call_args[0][1:] == (123, 777)
