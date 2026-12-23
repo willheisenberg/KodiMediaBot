@@ -347,8 +347,31 @@ function drawAudio() {
   talk.className = rings ? "rings" : "";
   talk.disabled = talkStarting;
 }
+// After a hiccup of the network the sound stays late for good. What is in hand and was not needed for a
+// second is made up for: a quiet piece is shortened, speech only played a little faster, never cut.
+let ahead = [], loudness = [];
+function catchUp(pcm, lead) {
+  let sum = 0;
+  for (const x of pcm) sum += x * x;
+  const loud = Math.sqrt(sum / pcm.length);
+  loudness = [...loudness, loud].slice(-40);
+  ahead = [...ahead, lead].slice(-10);
+  const surplus = Math.min(...ahead) - 0.12;
+  if (ahead.length < 10 || surplus < 0.03) return { from: 0, speed: 1 };
+  const quiet = loud <= 1.5 * Math.min(...loudness) + 1;
+  const cut = quiet ? Math.min(surplus, pcm.length / RATE) : 0;
+  const speed = quiet ? 1 : 1.08;
+  const gained = cut + (pcm.length / RATE) * (1 - 1 / speed);
+  ahead = ahead.map((x) => x - gained);
+  return { from: Math.round(cut * RATE), speed };
+}
 function play(buffer) {
-  const pcm = new Int16Array(buffer), ratio = context.sampleRate / RATE;
+  if (playAt < context.currentTime + 0.02) { playAt = context.currentTime + 0.15; ahead = []; }
+  let pcm = new Int16Array(buffer);
+  const { from, speed } = catchUp(pcm, playAt - context.currentTime);
+  pcm = pcm.subarray(from);
+  if (!pcm.length) return;
+  const ratio = context.sampleRate / RATE / speed;
   const out = context.createBuffer(1, Math.round(pcm.length * ratio), context.sampleRate);
   const data = out.getChannelData(0);
   for (let i = 0; i < data.length; i++) {
@@ -356,8 +379,7 @@ function play(buffer) {
     data[i] = (a + (pcm[Math.min(left + 1, pcm.length - 1)] - a) * (at - left)) / 32768;
   }
   lastSample = pcm[pcm.length - 1];
-  if (playAt > context.currentTime + 0.8) return;  // too far behind: leave a piece out
-  if (playAt < context.currentTime + 0.02) playAt = context.currentTime + 0.15;
+  if (playAt > context.currentTime + 3) return;  // hopelessly late
   const source = context.createBufferSource();
   source.buffer = out;
   source.connect(context.destination);
@@ -368,6 +390,8 @@ async function soundLoop() {
   const mine = ++soundRun, view = run, address = station;
   const going = () => mine === soundRun && view === run && soundOn && !document.hidden;
   let after = 0, first = true;
+  ahead = [];
+  loudness = [];
   while (going()) {
     try {
       const got = await call("sound", { station: address, after });
