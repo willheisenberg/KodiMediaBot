@@ -1,4 +1,4 @@
-"""The door Mini App: live view on the phone, doors, and who may use the installation.
+"""The door Mini App: live view on the phone with sound and speech, doors, and who may use the installation.
 
 Telegram signs who opened it (initData). Members of the configured chat may watch and open
 doors; the user management (Door Entry cloud) is for the administrators of that chat, because
@@ -29,7 +29,10 @@ TELEGRAM_SECONDS = 10
 ADMINS = ("creator", "administrator")
 MEMBERS = (*ADMINS, "member", "restricted")
 # step -> fields passed on to the addon
-MEMBER_STEPS = {"status": (), "watch": ("station",), "frame": ("station", "after"), "open": ("lock",)}
+MEMBER_STEPS = {"status": (), "watch": ("station",), "frame": ("station", "after"),
+                "sound": ("station", "after"), "speak": ("station", "pcm", "end"), "answer": ("station",),
+                "open": ("lock",)}
+VIEWER_STEPS = ("watch", "frame", "sound", "speak", "answer")  # the addon has to tell the phones apart
 ADMIN_STEPS = {"users": (), "invite": ("email",), "remove": ("id",)}
 TEXT_KEYS = (
     "title", "live", "connecting", "busy", "busy_elsewhere", "watch_other", "ended", "resume", "close", "closed", "open", "opening", "opened", "rings",
@@ -37,6 +40,8 @@ TEXT_KEYS = (
     "invite_confirm", "invited", "error_session", "error_no_addon", "error_network", "error_failed", "error_forbidden",
     "error_no_password", "error_cloud_login", "error_cloud_failed", "error_already_user", "error_bad_email",
     "error_own_account", "error_unknown_user", "error_not_connected",
+    "sound_on", "sound_off", "talk", "talk_end", "answer", "error_talk_busy", "error_ring_over", "error_not_answered",
+    "error_no_mic",
 )
 
 
@@ -133,9 +138,9 @@ def handle_door_api(handler, step):
         return
     fields = {**MEMBER_STEPS, **ADMIN_STEPS}[step]
     request = {k: payload[k] for k in fields if k in payload}
-    if step in ("watch", "frame"):
+    if step in VIEWER_STEPS:
         request["who"] = hashlib.sha256(token.encode()).hexdigest()[:16]
-    if step in ("open", "invite", "remove"):
+    if step in ("open", "answer", "invite", "remove"):
         log.info("DOOR Mini App %s %s user_id=%s", step, request, user_id)
     answer = doorentry.api(step, request)
     if answer is None or answer.status_code != 200:
@@ -143,6 +148,10 @@ def handle_door_api(handler, step):
         return
     if answer.headers.get("Content-Type") == "image/jpeg":
         handler._send_bytes(200, "image/jpeg", answer.content, {"X-Frame": answer.headers.get("X-Frame", "0")})
+        return
+    if answer.headers.get("Content-Type") == "application/octet-stream":
+        handler._send_bytes(200, "application/octet-stream", answer.content,
+                            {"X-Sound": answer.headers.get("X-Sound", "0")})
         return
     body = answer.json()
     if step == "status":
@@ -201,6 +210,9 @@ button:disabled { opacity: .55; }
 #stations { display: flex; gap: 8px; padding: 12px 16px; overflow-x: auto; }
 #stations button { flex: 1 0 auto; border: 2px solid transparent; }
 #stations button[aria-pressed=true] { border-color: var(--accent); font-weight: 600; }
+#audio { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 16px 12px; }
+#audio .rings, #audio [aria-pressed=true] { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+#audio #talk[aria-pressed=true] { background: var(--danger); color: #fff; }
 section { padding: 4px 16px 12px; }
 #doors { display: grid; gap: 8px; }
 #doors button { background: var(--accent); color: var(--accent-text); font-weight: 600; text-align: left; }
@@ -227,6 +239,7 @@ form button { background: var(--accent); color: var(--accent-text); font-weight:
   <div id="screen"><img id="picture" alt="" hidden><div id="note"><span></span><button hidden></button></div>
     <button id="close" hidden>✕</button></div>
   <div id="stations"></div>
+  <div id="audio" hidden><button id="sound"></button><button id="talk"></button></div>
   <p id="status" role="status"></p>
   <section id="doors"></section>
   <section id="users" hidden>
@@ -281,6 +294,9 @@ async function call(step, data) {
       if ((response.headers.get("Content-Type") || "").startsWith("image/")) {
         return { jpeg: await response.blob(), seq: Number(response.headers.get("X-Frame")) };
       }
+      if ((response.headers.get("Content-Type") || "").startsWith("application/octet-stream")) {
+        return { pcm: await response.arrayBuffer(), after: Number(response.headers.get("X-Sound")) };
+      }
       answer = await response.json();
     } catch (e) {
       throw new Error("network");
@@ -310,11 +326,172 @@ const other = (text, address) => address
   ? note(say(text, nameOf(address)), say(T.watch_other, nameOf(address)), () => view(address))
   : note(T.busy_elsewhere);
 
+// ── Sound and speech: 8 kHz, 16 bit, mono, in pieces over the same way as the pictures ──
+const RATE = 8000;
+let context = null, soundOn = false, soundRun = 0, playAt = 0, lastSample = 0;
+let mic = null, talkStarting = false;
+
+// Has to be called while a press is handled: phones play nothing otherwise.
+function audioContext() {
+  if (!context) context = new (window.AudioContext || window.webkitAudioContext)();
+  if (context.state !== "running") context.resume();
+  return context;
+}
+function drawAudio() {
+  $("#audio").hidden = !station || !info.sound;
+  const sound = $("#sound"), talk = $("#talk"), rings = !mic && info.answer && info.answer === station;
+  sound.textContent = soundOn ? T.sound_on : T.sound_off;
+  sound.setAttribute("aria-pressed", String(soundOn));
+  talk.textContent = mic ? T.talk_end : rings ? T.answer : T.talk;
+  talk.setAttribute("aria-pressed", String(!!mic));
+  talk.className = rings ? "rings" : "";
+  talk.disabled = talkStarting;
+}
+function play(buffer) {
+  const pcm = new Int16Array(buffer), ratio = context.sampleRate / RATE;
+  const out = context.createBuffer(1, Math.round(pcm.length * ratio), context.sampleRate);
+  const data = out.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    const at = (i + 1) / ratio - 1, left = Math.floor(at), a = left < 0 ? lastSample : pcm[left];
+    data[i] = (a + (pcm[Math.min(left + 1, pcm.length - 1)] - a) * (at - left)) / 32768;
+  }
+  lastSample = pcm[pcm.length - 1];
+  if (playAt > context.currentTime + 0.8) return;  // too far behind: leave a piece out
+  if (playAt < context.currentTime + 0.02) playAt = context.currentTime + 0.15;
+  const source = context.createBufferSource();
+  source.buffer = out;
+  source.connect(context.destination);
+  source.start(playAt);
+  playAt += out.duration;
+}
+async function soundLoop() {
+  const mine = ++soundRun, view = run, address = station;
+  const going = () => mine === soundRun && view === run && soundOn && !document.hidden;
+  let after = 0, first = true;
+  while (going()) {
+    try {
+      const got = await call("sound", { station: address, after });
+      if (!going()) return;
+      after = got.after;
+      if (got.pcm && !first) play(got.pcm);  // the first piece may be a second old
+      first = false;
+    } catch (e) {
+      await sleep(1000);
+    }
+  }
+}
+function setSound(on) {
+  soundOn = on;
+  soundRun++;
+  if (on) {
+    audioContext();
+    if (station) soundLoop();
+  }
+  drawAudio();
+}
+
+const WORKLET = `registerProcessor("mic", class extends AudioWorkletProcessor {
+  process(inputs) { if (inputs[0][0]) this.port.postMessage(inputs[0][0].slice()); return true; }
+});`;
+// Microphone -> pieces of 8 kHz samples in mic.samples
+async function openMic() {
+  const ctx = audioContext();
+  const opened = { samples: [], nodes: [], stream: null };
+  if (!navigator.mediaDevices) throw new Error("no_mic");
+  try {
+    opened.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
+    try { if (!ctx.micReady) await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+    ctx.micReady = true;
+    const node = new AudioWorkletNode(ctx, "mic"), silent = ctx.createGain();
+    const filters = [0.54, 1.31].map((q) => {
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass"; filter.frequency.value = 3400; filter.Q.value = 20 * Math.log10(q);
+      return filter;
+    });
+    silent.gain.value = 0;
+    opened.nodes = [ctx.createMediaStreamSource(opened.stream), ...filters, node, silent];
+    opened.nodes.reduce((from, to) => { from.connect(to); return to; }).connect(ctx.destination);
+    const step = ctx.sampleRate / RATE;
+    let next = 0, before = 0;
+    node.port.onmessage = ({ data }) => {
+      for (; next < data.length; next += step) {
+        const left = Math.floor(next), a = left ? data[left - 1] : before;
+        const value = a + (data[left] - a) * (next - left);
+        opened.samples.push(Math.max(-32768, Math.min(32767, Math.round(value * 32767))));
+      }
+      next -= data.length;
+      before = data[data.length - 1];
+    };
+    return opened;
+  } catch (e) {
+    closeMic(opened);
+    throw new Error("no_mic");
+  }
+}
+function closeMic(opened) {
+  if (opened.stream) opened.stream.getTracks().forEach((track) => track.stop());
+  opened.nodes.forEach((node) => node.disconnect());
+}
+function stopTalk() {
+  if (!mic) return;
+  closeMic(mic);
+  mic = null;
+  drawAudio();
+}
+async function speakLoop(address) {
+  const mine = mic;
+  try {
+    while (mic === mine) {
+      if (mine.samples.length < RATE / 10) { await sleep(20); continue; }
+      const piece = Int16Array.from(mine.samples.slice(-RATE / 2));  // older speech is dropped
+      mine.samples = [];
+      await call("speak", { station: address, pcm: btoa(String.fromCharCode(...new Uint8Array(piece.buffer))) });
+    }
+  } catch (e) {
+    if (mic === mine) {
+      stopTalk();
+      status(errorText(e.message), true);
+    }
+  }
+  if (!mic) call("speak", { end: true }).catch(() => {});
+}
+async function pressTalk() {
+  if (mic) { stopTalk(); return; }
+  if (talkStarting) return;
+  const address = station, view = run, rings = info.answer === address;
+  talkStarting = true;
+  setSound(true);
+  let opened = null;
+  try {
+    opened = await openMic();  // before answering: nobody could talk to the visitor otherwise
+    if (view === run && rings) {
+      await call("answer", { station: address });
+      info.answer = null;
+    }
+    if (view === run && !document.hidden) {
+      mic = opened;
+      mic.samples = [];
+      opened = null;
+      speakLoop(address);
+    }
+    status("");
+  } catch (e) {
+    status(errorText(e.message), true);
+  }
+  if (opened) closeMic(opened);
+  talkStarting = false;
+  drawAudio();
+}
+
 // The addon ends the call to the door station a few seconds after the last request for a picture.
 function closeView() {
   const last = station;
   run++;
+  stopTalk();
   station = "";
+  drawAudio();
   $("#picture").hidden = true;
   $("#close").hidden = true;
   drawStations();
@@ -322,10 +499,13 @@ function closeView() {
 }
 async function view(address) {
   const mine = ++run;
+  stopTalk();
   $("#close").hidden = false;
   if (address !== station) $("#picture").hidden = true;
   station = address;
   drawStations();
+  drawAudio();
+  if (soundOn) soundLoop();
   note(T.connecting);
   let after = 0, watching = false;
   while (mine === run && !document.hidden) {
@@ -342,6 +522,8 @@ async function view(address) {
         note("");
       } else if (got.state === "ended") {
         $("#close").hidden = true;
+        run++;
+        stopTalk();
         note(T.ended, T.resume, () => view(address));
         return;
       } else if (got.state === "in_use" || got.state === "idle") {
@@ -412,6 +594,7 @@ async function refresh() {
   if (!info.connected) status(T.error_not_connected, (failed = "not_connected"));
   drawStations();
   drawDoors();
+  drawAudio();
   const ring = $("#ring");
   ring.hidden = !info.ringing || info.ringing === station;
   ring.textContent = say(T.rings, nameOf(info.ringing));
@@ -491,6 +674,8 @@ async function start() {
   prepareUsers();
   $("#close").setAttribute("aria-label", T.close);
   $("#close").onclick = closeView;
+  $("#sound").onclick = () => setSound(!soundOn);
+  $("#talk").onclick = pressTalk;
   note(T.connecting);
   try {
     await login();
@@ -504,7 +689,7 @@ async function start() {
   const first = known.includes(wanted) ? wanted : info.ringing || info.live || known[0];
   if (first) view(first); else note(errorText(failed || "no_addon"), T.resume, () => location.reload());
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) run++; else if (station) { view(station); refresh(); }
+    if (document.hidden) { run++; stopTalk(); } else if (station) { view(station); refresh(); }
   });
   setInterval(() => { if (!document.hidden) refresh(); }, 4000);
 }

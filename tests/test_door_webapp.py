@@ -28,10 +28,14 @@ GROUP = -1001234567890
 
 
 class Answer:
-    def __init__(self, status=200, body=None, jpeg=None):
+    def __init__(self, status=200, body=None, jpeg=None, pcm=None):
         self.status_code, self._body = status, body
-        self.content = jpeg or b""
-        self.headers = {"Content-Type": "image/jpeg", "X-Frame": "5"} if jpeg else {"Content-Type": "application/json"}
+        self.content = jpeg or pcm or b""
+        self.headers = {"Content-Type": "application/json"}
+        if jpeg:
+            self.headers = {"Content-Type": "image/jpeg", "X-Frame": "5"}
+        if pcm:
+            self.headers = {"Content-Type": "application/octet-stream", "X-Sound": "12"}
 
     def json(self):
         return self._body
@@ -109,7 +113,7 @@ def test_member_status(app, status, allowed):
 
 
 def test_nothing_without_a_session(app):
-    for step in ("status", "watch", "frame", "open", "users", "invite", "remove"):
+    for step in ("status", "watch", "frame", "sound", "speak", "answer", "open", "users", "invite", "remove"):
         assert app.post(step)[0] == 403
         assert app.post(step, token="guess")[0] == 403
     assert app.calls == []
@@ -142,6 +146,25 @@ def test_frames_do_not_ask_telegram_each_time(app):
     step, payload = app.calls[0]
     assert step == "frame" and payload["station"] == "210" and payload["after"] == 3
     assert payload["who"] and payload["who"] != token  # the addon needs no session
+
+
+def test_sound_and_speech(app):
+    token = app.login(1)
+    app.answer = Answer(pcm=b"\1\2")
+    assert app.post("sound", token=token, station="210", after=3) == (200, b"\1\2", {"X-Sound": "12"})
+    app.answer = Answer(body={"ok": True})
+    app.post("speak", token=token, station="210", pcm="AQI=", who="somebody else")
+    app.post("speak", token=token, end=True)
+    app.post("answer", token=token, station="21")
+    who = app.calls[0][1]["who"]
+    assert who != "somebody else"
+    assert app.calls == [
+        ("sound", {"station": "210", "after": 3, "who": who}),
+        ("speak", {"station": "210", "pcm": "AQI=", "who": who}),
+        ("speak", {"end": True, "who": who}),
+        ("answer", {"station": "21", "who": who}),
+    ]
+    assert app.asked == [1]  # Telegram is not asked for every piece of speech
 
 
 def test_only_admins_manage_users_and_that_is_asked_every_time(app):
@@ -237,7 +260,7 @@ def test_media_server_routes(app, monkeypatch):
 def test_errors_have_texts():
     texts = json.loads(json.dumps(door_webapp.page_texts()))
     for code in ("no_password", "cloud_login", "cloud_failed", "already_user", "bad_email", "own_account",
-                 "not_connected", "no_addon", "session", "failed"):
+                 "not_connected", "no_addon", "session", "failed", "talk_busy", "ring_over", "not_answered", "no_mic"):
         assert texts[f"error_{code}"]
 
 

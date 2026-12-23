@@ -498,14 +498,15 @@ Notes:
   hidden.
 - `DOORENTRY_ENABLED` accepts `true` or `false` and defaults to `false`. It adds a
   🚪 Doors page to the Home Assistant page, for the separate `service.doorentry` Kodi
-  addon (BTicino Classe 300X door entry, version 0.2.48 or later): open doors, show a
+  addon (BTicino Classe 300X door entry, version 0.2.50 or later): open doors, show a
   door station on the TV, fetch a picture. When someone rings, the bot posts a message
   with the visitor's picture and buttons for the live view and the doors. **Everyone in
   the `STARTUP_CHAT_ID` chat can open the doors**; the buttons are refused in any other
   chat, private ones included.
 - With `HA_WEBAPP_URL` set and the Main Mini App configured (see *HTTPS for the Home
   Assistant Mini App*), the doors page and the ring message also get `📱 Live on the phone`:
-  a Mini App with the live picture and the door buttons (the addon has to run on the
+  a Mini App with the live picture, the station's sound, talking through the phone's
+  microphone (also to answer a ring) and the door buttons (the addon has to run on the
   same device as the bot). No further setup in `@BotFather` is needed. Members of the
   `STARTUP_CHAT_ID` chat may use it; its **administrators** can also list, invite and remove
   the users of the installation (Door Entry cloud). For that the addon has to remember the
