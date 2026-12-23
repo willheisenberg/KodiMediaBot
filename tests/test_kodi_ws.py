@@ -114,3 +114,47 @@ class TestYoutubeSubtitlesStartOff:
         )
 
         assert calls == []
+
+
+class TestPlayerStateAtConnect:
+    """Kodi sends no event for what already plays when the bot starts or reconnects."""
+
+    def _connect(self, monkeypatch, players, speed=1, events=()):
+        refreshed = []
+
+        async def fake_call(method, params=None):
+            if method == "Player.GetActivePlayers":
+                return {"result": players} if players is not None else {"error": {"message": "timeout"}}
+            if method == "Player.GetProperties":
+                return {"result": {"speed": speed}}
+            return {"result": {}}
+
+        monkeypatch.setattr(kodi_api, "kodi_call_async", fake_call)
+        for name, value in (("WS_STATE", "unknown"), ("WS_PLAYING", False), ("LAST_WS_PLAYERID", None),
+                            ("WS_LAST_EVENT_TS", 0.0), ("_ws_on_play", None), ("_ws_on_pause", None)):
+            monkeypatch.setattr(kodi_api, name, value)
+        monkeypatch.setattr(kodi_api, "_ws_on_playback_refresh", lambda: refreshed.append(kodi_api.WS_STATE))
+        monkeypatch.setattr(kodi_ws.websockets, "connect", lambda *a, **kw: _Socket(events))
+        try:
+            asyncio.run(kodi_ws.kodi_ws_listener())
+        except asyncio.CancelledError:
+            pass
+        return kodi_api.WS_STATE, kodi_api.WS_PLAYING, refreshed
+
+    def test_film_is_playing(self, monkeypatch):
+        got = self._connect(monkeypatch, [{"playerid": 1, "type": "video"}])
+        assert got == ("playing", True, ["playing"])
+        assert kodi_api.LAST_WS_PLAYERID == 1
+
+    def test_film_is_paused(self, monkeypatch):
+        got = self._connect(monkeypatch, [{"playerid": 1, "type": "video"}], speed=0)
+        assert got == ("paused", False, ["paused"])
+
+    def test_nothing_plays_or_kodi_does_not_answer(self, monkeypatch):
+        for players in ([], None, [{"playerid": 2, "type": "picture"}]):
+            assert self._connect(monkeypatch, players) == ("unknown", False, [])
+
+    def test_an_event_that_came_meanwhile_wins(self, monkeypatch):
+        got = self._connect(monkeypatch, [{"playerid": 1, "type": "video"}],
+                            events=[json.dumps({"method": "Player.OnPause", "params": {}})])
+        assert got[:2] == ("paused", False)

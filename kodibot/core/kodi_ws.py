@@ -65,6 +65,31 @@ async def mute_youtube_subtitles(playerid, item):
     return "error" not in (res or {})
 
 
+async def sync_player_state():
+    """Learn what Kodi plays right now; it only reports changes.
+
+    Without this a restarted bot shows the play button during a film until the next
+    pause, and the queue does not know that something is playing. Events that arrive
+    meanwhile are handled afterwards and win.
+    """
+    players = ((await KA.kodi_call_async("Player.GetActivePlayers")) or {}).get("result") or []
+    playerid = KA.pick_playerid([p for p in players if p.get("type") != "picture"])
+    if playerid is None:
+        return
+    result = await KA.kodi_call_async(
+        "Player.GetProperties", {"playerid": playerid, "properties": ["speed"]}
+    )
+    speed = ((result or {}).get("result") or {}).get("speed")
+    if speed is None:
+        return
+    KA.WS_PLAYING = speed != 0
+    KA.WS_STATE = "playing" if speed else "paused"
+    KA.WS_LAST_EVENT_TS = time.time()
+    KA.LAST_WS_PLAYERID = playerid
+    if KA._ws_on_playback_refresh:
+        KA._ws_on_playback_refresh()
+
+
 async def kodi_ws_listener():
     ws_url = KA.CFG.kodi_ws_url
     backoff = 3
@@ -73,6 +98,10 @@ async def kodi_ws_listener():
             async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20) as ws:
                 KA.WS_CONNECTED = True
                 backoff = 3
+                try:
+                    await sync_player_state()
+                except Exception as e:  # only the display suffers; the events must go on
+                    KA.log.warning("Player state at connect unknown: %s", e)
                 if KA.CFG.partyvideo_enabled:
                     await asyncio.to_thread(partyvideo.request_status)
                 if KA.CFG.spektra_enabled:
