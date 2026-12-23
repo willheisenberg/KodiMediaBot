@@ -215,11 +215,11 @@ def build_main_control_panel(play_label):
             InlineKeyboardButton(t("display_off", label=CFG.display_button_label), callback_data="display:off"),
         ])
     # AirPlay Kill is a CEC command and stands on its own; Home Assistant
-    # additionally needs a reachable HA instance.
+    # additionally needs a reachable HA instance, or the doors that live on its page.
     extras = []
     if CFG.panel_show_airplay:
         extras.append(InlineKeyboardButton(t("airplay_kill"), callback_data="airplay:kill"))
-    if CFG.panel_show_ha and ha.ha_available():
+    if CFG.panel_show_ha and (ha.ha_available() or CFG.doorentry_enabled):
         extras.append(InlineKeyboardButton(t("home_assistant"), callback_data="ha:menu"))
     if extras:
         rows.append(extras)

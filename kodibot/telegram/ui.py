@@ -10,7 +10,7 @@ import traceback
 from telegram.ext import Application, MessageHandler, filters, CallbackQueryHandler, CommandHandler
 from telegram.error import RetryAfter, TimedOut, NetworkError, BadRequest, Forbidden
 
-from kodibot.core import kodi_api, partyvideo, spektra
+from kodibot.core import doorentry, kodi_api, partyvideo, spektra
 from kodibot.core import playlist_store
 from kodibot.core import queue_state
 from kodibot.core import spotify
@@ -65,6 +65,7 @@ from kodibot.telegram.panel import (
     refresh_airplay_status_cache,
     refresh_denon_volume_cache,
 )
+from kodibot.telegram.door_ui import on_door_event
 from kodibot.telegram.ha_ui import (
     cancel_ha_menu_timeout,
     arm_ha_menu_timeout,
@@ -627,6 +628,7 @@ def _protected_message_ids(chat_id):
         LIST_MSG_ID.get(chat_id),
         PANEL_MSG_ID.get(chat_id),
         S.HELP_MSG_ID.get(chat_id),
+        *S.DOOR_RING_MSG_IDS,
     } | _open_prompt_message_ids(chat_id)
 
 
@@ -1008,6 +1010,7 @@ def run(token: str):
             S.MAIN_LOOP = asyncio.get_running_loop()
             partyvideo.set_status_callback(on_visual_status if CFG.partyvideo_enabled else None)
             spektra.set_status_callback(on_spektra_status if CFG.spektra_enabled else None)
+            doorentry.set_event_callback(on_door_event if CFG.doorentry_enabled else None)
             S.STARTUP_POSTED[CFG.startup_chat_id] = True
             await update_list_message(app, CFG.startup_chat_id)
             await update_now_playing_message(app, CFG.startup_chat_id)
@@ -1025,6 +1028,7 @@ def run(token: str):
     async def _post_shutdown(app):
         global RECONNECT_TASK
         partyvideo.set_status_callback(None)
+        doorentry.set_event_callback(None)
         if RECONNECT_TASK and not RECONNECT_TASK.done():
             RECONNECT_TASK.cancel()
         RECONNECT_TASK = None

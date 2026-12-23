@@ -124,6 +124,7 @@ class Config:
     partyvideo_enabled: bool
     # ── Spektra visualization addon (off unless the addon is installed) ──
     spektra_enabled: bool
+    doorentry_enabled: bool
 
     # ── Internal tuning ──────────────────────────────────────────────
     kodi_error_log_interval: float
@@ -301,6 +302,7 @@ class Config:
             partyvideo_enabled=_bool_env("PARTYVIDEO_ENABLED", False),
             # Spektra: needs the visualization.spektra addon on the Kodi host
             spektra_enabled=_bool_env("SPEKTRA_ENABLED", False),
+            doorentry_enabled=_bool_env("DOORENTRY_ENABLED", False),
             # Tuning
             kodi_error_log_interval=float(os.environ.get("KODI_ERROR_LOG_INTERVAL", "10")),
             # Radio Browser

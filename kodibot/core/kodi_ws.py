@@ -4,8 +4,8 @@ import time
 
 import websockets
 
+from kodibot.core import doorentry, partyvideo, spektra, spotify_connect
 from kodibot.core import kodi_api as KA
-from kodibot.core import partyvideo, spektra, spotify_connect
 
 
 async def cleanup_image_session_after_stop_delay(stopped_file, delay_s=2.0):
@@ -77,6 +77,8 @@ async def kodi_ws_listener():
                     await asyncio.to_thread(partyvideo.request_status)
                 if KA.CFG.spektra_enabled:
                     await asyncio.to_thread(spektra.request_status)
+                if KA.CFG.doorentry_enabled:
+                    await asyncio.to_thread(doorentry.request_status)
                 async for raw in ws:
                     try:
                         msg = json.loads(raw)
@@ -102,6 +104,10 @@ async def kodi_ws_listener():
                     if method == "Other.spektra_status":
                         # Spektra-Addon; Other.spektra_cmd ist intern und wird ignoriert.
                         spektra.handle_status_event(msg.get("params", {}).get("data", {}) or {})
+                    if KA.CFG.doorentry_enabled and str(method).startswith(doorentry.EVENT_PREFIX):
+                        params = msg.get("params", {})
+                        if params.get("sender") == doorentry.SENDER:
+                            doorentry.handle_event(method.removeprefix("Other."), params.get("data"))
                     if method in ("Player.OnPlay", "Player.OnAVStart"):
                         KA.WS_PLAYING = True
                         KA.WS_STATE = "playing"

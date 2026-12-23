@@ -5,7 +5,7 @@ import time
 
 from kodibot.telegram import ui as UI
 from kodibot.telegram import state as S
-from kodibot.telegram import yt_subtitles
+from kodibot.telegram import door_ui, yt_subtitles
 from kodibot.core import kodi_library, opensubtitles, partyvideo, radio_browser, spektra
 from kodibot.telegram.i18n import repeat_mode_label, state_label, store_message, t
 from kodibot.telegram.panel import POWER_ACTIONS
@@ -927,7 +927,14 @@ async def on_button(update, ctx):
         await UI.update_now_playing_message(ctx, chat_id)
         sent = True
 
+    elif cmd.startswith("door:"):
+        await door_ui.handle_button(ctx, chat_id, q, cmd)
+        return
     elif cmd == "ha:menu":
+        if not UI.ha.ha_available() and door_ui.doors_allowed(chat_id):
+            await door_ui.show_door_page(ctx, chat_id)  # the page's only content then
+            await q.answer()
+            return
         if not UI.ha.ha_available():
             await q.answer(text=t("ha_not_configured"))
             sent = True

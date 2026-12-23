@@ -273,6 +273,9 @@ async def show_ha_menu(ctx, chat_id, *, chat_type, bot_username, state, edit_mes
     else:
         webapp_hint = t("ha_mini_app_disabled")
 
+    if CFG.doorentry_enabled and chat_id == CFG.startup_chat_id:
+        extra_rows.append([InlineKeyboardButton(t("door_title"), callback_data="door:menu")])
+
     text = f"{t('ha_light_title')}{format_ha_state_text(state)}{webapp_hint}"
     markup = build_ha_main_menu_markup(
         live_color_button=live_color_button,

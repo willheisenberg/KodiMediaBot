@@ -350,6 +350,7 @@ services:
       PANEL_SHOW_HA: "true"
       PARTYVIDEO_ENABLED: "false"
       SPEKTRA_ENABLED: "false"
+      DOORENTRY_ENABLED: "false"
       CEC_HOST: "172.17.0.1"
       DENON_HOST: ""
       DEBUG_WS: "1"
@@ -494,6 +495,13 @@ Notes:
   separate [Spektra](https://github.com/willheisenberg/visualization-spektra) Kodi
   addon. Each flag only shows its own addon's buttons; with both off the page is
   hidden.
+- `DOORENTRY_ENABLED` accepts `true` or `false` and defaults to `false`. It adds a
+  🚪 Doors page to the Home Assistant page, for the separate `service.doorentry` Kodi
+  addon (BTicino Classe 300X door entry, version 0.2.44 or later): open doors, show a
+  door station on the TV, fetch a picture. When someone rings, the bot posts a message
+  with the visitor's picture and buttons for the live view and the doors. **Everyone in
+  the `STARTUP_CHAT_ID` chat can open the doors**; the buttons are refused in any other
+  chat, private ones included.
 - `TELEGRAM_LOCAL_MODE=1` enables support for a local `telegram-bot-api` server, which is required if the bot should download Telegram uploads larger than 20 MB.
 - `TELEGRAM_BASE_URL` optionally overrides the Telegram API endpoint, for example `http://127.0.0.1:8081/bot`.
 - `TELEGRAM_BASE_FILE_URL` optionally overrides the Telegram file endpoint, for example `http://127.0.0.1:8081/file/bot`.

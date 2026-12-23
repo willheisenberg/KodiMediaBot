@@ -35,7 +35,7 @@ OUTPUT = {
     "en": os.path.join(ROOT, "assets", "panel_button_reference.png"),
     "de": os.path.join(ROOT, "assets", "panel_button_reference_de.png"),
 }
-WIDTH = 900
+WIDTH = 990
 SCALE = 2
 # Telegram shows a taller photo letterboxed with side bars; the old
 # 768x2048 reference (2.67) still filled the bubble.
@@ -56,7 +56,7 @@ def pair(a, b):
 
 
 # Each section: (title, optional note, rows); a row is (label, en, de) where
-# label is a string or a callable taking the language.
+# title and label are a string, a dict per language or a callable taking the language.
 SECTIONS = [
     ({"en": "Main controls", "de": "Hauptsteuerung"}, None, [
         ("⏮", "Play previous track", "Vorherigen Titel abspielen"),
@@ -74,7 +74,7 @@ SECTIONS = [
         (lambda g: pair(L(g, "display_on", label=DISPLAY_LABEL), L(g, "display_off", label="").strip()),
          "Switch the projector or TV on or off", "Beamer oder TV ein- oder ausschalten"),
         (lambda g: L(g, "airplay_kill"), "End AirPlay on the receiver", "AirPlay am Receiver beenden"),
-        (lambda g: L(g, "home_assistant"), "Open the light controls", "Lichtsteuerung öffnen"),
+        (lambda g: L(g, "home_assistant"), "Open the light and door controls", "Licht und Türen öffnen"),
     ]),
     ({"en": "Controls", "de": "Steuerung"}, None, [
         ("-10s / -30s", "Back 10 or 30 seconds", "10 oder 30 Sekunden zurück"),
@@ -127,6 +127,19 @@ SECTIONS = [
         (lambda g: L(g, "brightness"), "Set the brightness", "Helligkeit einstellen"),
         (lambda g: L(g, "save_color"), "Save the current colour", "Aktuelle Farbe speichern"),
         (lambda g: L(g, "live_color"), "Colour wheel (private chat only)", "Farbrad (nur im Privatchat)"),
+        (lambda g: L(g, "door_title"), "Open the door page (group only)", "Türen-Seite öffnen (nur in der Gruppe)"),
+    ]),
+    (lambda g: f"{L(g, 'door_title')} (optional)",
+     {"en": "When someone rings, a message comes with the picture, live view and open buttons.",
+      "de": "Klingelt es, kommt eine Nachricht mit Bild, Livebild- und Öffnen-Knöpfen."}, [
+        ({"en": "🔓 Front door", "de": "🔓 Haustür"},
+         "Open this door at once, without asking again", "Diese Tür sofort öffnen, ohne Rückfrage"),
+        (lambda g: "🔓 " + L(g, "door_gate_door", name={"en": "Gate", "de": "Tor"}[g]),
+         "Only while someone rings there", "Nur während es dort klingelt"),
+        ({"en": "📺 Front door", "de": "📺 Haustür"}, "Show the live view on the TV", "Livebild am TV zeigen"),
+        ({"en": "📷 Front door", "de": "📷 Haustür"},
+         "Fetch a current picture into the chat", "Aktuelles Bild in den Chat holen"),
+        (lambda g: L(g, "door_stop_live"), "Close the live view on the TV", "Livebild am TV schließen"),
     ]),
 ]
 
@@ -185,6 +198,12 @@ def emoji(text):
     return _EMOJI_PRESENTATION.sub("\\1\ufe0f", text)
 
 
+def in_language(value, lang):
+    if callable(value):
+        return value(lang)
+    return value[lang] if isinstance(value, dict) else value
+
+
 def build_html(lang):
     parts = [
         "<!DOCTYPE html><html><head><meta charset='utf-8'>",
@@ -192,11 +211,11 @@ def build_html(lang):
         f"<h1>{html.escape(TITLE[lang])}</h1>",
     ]
     for title, note, rows in SECTIONS:
-        parts.append(f"<h2>{html.escape(title[lang])}</h2>")
+        parts.append(f"<h2>{html.escape(emoji(in_language(title, lang)))}</h2>")
         if note:
             parts.append(f"<p class='note'>{html.escape(note[lang])}</p>")
         for label, en, de in rows:
-            text = label(lang) if callable(label) else label
+            text = in_language(label, lang)
             desc = de if lang == "de" else en
             parts.append(
                 f"<div class='row'><div class='btn'>{html.escape(emoji(text))}</div>"

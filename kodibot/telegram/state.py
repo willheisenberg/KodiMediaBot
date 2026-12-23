@@ -83,6 +83,12 @@ NP_REFRESH_MIN_INTERVAL = 0.5
 RESET_PANEL_LOCK = asyncio.Lock()
 RESETTING_CHATS = set()
 
+# ── Door entry (service.doorentry) ───────────────────────────────────
+DOOR_LOCK = asyncio.Lock()
+DOOR_RING = None  # the ring in progress and its message, see door_ui
+DOOR_RING_MSG_IDS = []  # ring messages the chat cleanup leaves alone
+DOOR_REQUESTS = {}  # (action, address) asked for in the chat -> valid until
+
 # ── App references ───────────────────────────────────────────────────
 APP_INSTANCE = None
 MAIN_LOOP = None
