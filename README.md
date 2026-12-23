@@ -369,6 +369,7 @@ services:
       HA_TOKEN: "YOUR_HA_TOKEN"
       HA_LIGHT_ID: "light.living_room"
       HA_WEBAPP_URL: "https://bot.example.com/app/ha-color"
+      HA_OPEN_URL: "https://HA_IP:8443"
       HA_COLORS_FILE: "/data/colors/ha_colors.json"
       IPTV_M3U_URL: "https://raw.githubusercontent.com/jnk22/kodinerds-iptv/master/iptv/clean/kodi_tv.m3u,https://iptv-org.github.io/iptv/countries/de.m3u"
       RADIO_API_URL: "https://de1.api.radio-browser.info/json"
@@ -542,6 +543,7 @@ Notes:
 - `HA_TOKEN` is your Long-Lived Access Token from Home Assistant.
 - `HA_LIGHT_ID` is the entity ID of the light you want to control (e.g., `light.living_room`).
 - `HA_WEBAPP_URL` optionally points to the Telegram Mini App for the HA light control. It must be an `https://` URL.
+- `HA_OPEN_URL` optionally adds a `🌐 Open Home Assistant` button to the Home Assistant page that opens this address in the browser. It must start with `http://` or `https://`; a local address works for everyone in the same network.
 - `HA_COLORS_FILE` stores saved colors as JSON. In `docker-compose.local-bot-api.yml` it is set to `/data/colors/ha_colors.json`.
 - `WEBAPP_HOSTNAME` is the public DNS hostname used by the bundled Caddy reverse proxy for the Mini App.
 - `ACME_EMAIL` is the email address Caddy uses for Let's Encrypt certificate management.

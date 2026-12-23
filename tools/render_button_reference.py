@@ -35,7 +35,7 @@ OUTPUT = {
     "en": os.path.join(ROOT, "assets", "panel_button_reference.png"),
     "de": os.path.join(ROOT, "assets", "panel_button_reference_de.png"),
 }
-WIDTH = 990
+WIDTH = 1000
 SCALE = 2
 # Telegram shows a taller photo letterboxed with side bars; the old
 # 768x2048 reference (2.67) still filled the bubble.
@@ -128,6 +128,7 @@ SECTIONS = [
         (lambda g: L(g, "save_color"), "Save the current colour", "Aktuelle Farbe speichern"),
         (lambda g: L(g, "live_color"), "Colour wheel (private chat only)", "Farbrad (nur im Privatchat)"),
         (lambda g: L(g, "door_title"), "Open the door page (group only)", "Türen-Seite öffnen (nur in der Gruppe)"),
+        (lambda g: L(g, "ha_open"), "Open Home Assistant in the browser", "Home Assistant im Browser öffnen"),
     ]),
     (lambda g: f"{L(g, 'door_title')} (optional)",
      {"en": "When someone rings, a message comes with the picture, live view and open buttons.",

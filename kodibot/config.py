@@ -97,6 +97,7 @@ class Config:
     ha_colors_file: str
     ha_webapp_url: str
     ha_webapp_max_age: int
+    ha_open_url: str
 
     # ── Projector (Beamer) ────────────────────────────────────────────
     projector_lirc_device: str
@@ -271,6 +272,7 @@ class Config:
             ha_colors_file=os.environ.get("HA_COLORS_FILE", "/data/ha_colors.json"),
             ha_webapp_url=(os.environ.get("HA_WEBAPP_URL") or "").strip(),
             ha_webapp_max_age=int(os.environ.get("HA_WEBAPP_MAX_AGE", "900")),
+            ha_open_url=(os.environ.get("HA_OPEN_URL") or "").strip(),
             # Projector (Beamer)
             projector_lirc_device=os.environ.get("PROJECTOR_LIRC_DEVICE", "/dev/lirc0"),
             projector_address=int(os.environ.get("PROJECTOR_ADDRESS", "0x08"), 16),

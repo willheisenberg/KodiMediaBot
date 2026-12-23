@@ -55,6 +55,7 @@ services:
       HA_TOKEN: "${HA_TOKEN}"
       HA_LIGHT_ID: "${HA_LIGHT_ID}"
       HA_WEBAPP_URL: "${HA_WEBAPP_URL}"
+      HA_OPEN_URL: "${HA_OPEN_URL:-}"
       HA_COLORS_FILE: "/data/colors/ha_colors.json"
       PROJECTOR_LIRC_DEVICE: "${PROJECTOR_LIRC_DEVICE:-/dev/lirc0}"
       PROJECTOR_ADDRESS: "${PROJECTOR_ADDRESS}"

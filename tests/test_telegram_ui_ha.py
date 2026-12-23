@@ -1,5 +1,6 @@
 """Tests for Home Assistant menu helpers in ui.py."""
 
+import dataclasses
 import os
 import sys
 
@@ -191,3 +192,19 @@ async def test_preset_page_uses_panel_even_from_old_message(embedded_ha):
     )
     assert ha_ui.telegram_request.await_args.kwargs["message_id"] == 123
     ha_ui.send_and_track.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("link, shown", [
+    ("https://192.168.1.10:8443", True),
+    ("http://ha.example:8123/lovelace", True),
+    ("", False),
+    ("192.168.1.10:8123", False),  # Telegram would refuse the whole page
+    ("javascript:alert(1)", False),
+])
+async def test_ha_page_links_to_home_assistant(embedded_ha, monkeypatch, link, shown):
+    monkeypatch.setattr(ha_ui, "CFG", dataclasses.replace(ha_ui.CFG, ha_open_url=link))
+    await ha_ui.show_ha_menu(embedded_ha, 7, chat_type="supergroup", bot_username="KodiBot", state=None)
+    markup = ha_ui.telegram_request.await_args.kwargs["reply_markup"]
+    links = [b.url for row in markup.inline_keyboard for b in row if b.text == ha_ui.t("ha_open")]
+    assert links == ([link] if shown else [])
