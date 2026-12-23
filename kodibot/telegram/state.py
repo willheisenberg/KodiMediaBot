@@ -87,6 +87,8 @@ RESETTING_CHATS = set()
 DOOR_LOCK = asyncio.Lock()
 DOOR_RING = None  # the ring in progress and its message, see door_ui
 DOOR_RING_MSG_IDS = []  # ring messages the chat cleanup leaves alone
+DOOR_SESSIONS = {}  # Mini App: token -> (user id, valid until), see door_webapp
+DOOR_MEMBERS = {}  # user id -> (status in the chat, valid until)
 DOOR_REQUESTS = {}  # (action, address) asked for in the chat -> valid until
 
 # ── App references ───────────────────────────────────────────────────

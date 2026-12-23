@@ -360,6 +360,9 @@ def build_ha_color_webapp_html(app_base_url: str = "") -> str:
   <script>
     const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
     const APP_BASE_URL = __APP_BASE_URL__;
+    if (tg && String((tg.initDataUnsafe || {}).start_param || "").startsWith("door")) {
+      location.replace("/app/door" + location.hash);  // client without the start parameter in the address
+    }
     const I18N = __I18N__;
     const state = { r: 255, g: 255, b: 255, brightnessPct: 100, presets: [], hs: { h: 0, s: 0 } };
 

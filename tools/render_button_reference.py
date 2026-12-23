@@ -135,7 +135,7 @@ SECTIONS = [
         ({"en": "🔓 Front door", "de": "🔓 Haustür"},
          "Open this door at once, without asking again", "Diese Tür sofort öffnen, ohne Rückfrage"),
         (lambda g: "🔓 " + L(g, "door_gate_door", name={"en": "Gate", "de": "Tor"}[g]),
-         "Only while someone rings there", "Nur während es dort klingelt"),
+         "The small door in the gate", "Die kleine Tür im Tor"),
         ({"en": "📺 Front door", "de": "📺 Haustür"}, "Show the live view on the TV", "Livebild am TV zeigen"),
         ({"en": "📷 Front door", "de": "📷 Haustür"},
          "Fetch a current picture into the chat", "Aktuelles Bild in den Chat holen"),

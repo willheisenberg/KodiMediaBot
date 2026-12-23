@@ -30,9 +30,9 @@ STATUS = {
     "connected": True, "ringing": None, "call": False, "live": None,
     "stations": [{"address": "210", "name": "Haustür"}, {"address": "21", "name": "Tor 1"}],
     "locks": [
-        {"address": "210", "name": "Haustür", "kind": "door", "ring_only": False},
-        {"address": "230", "name": "Tor 1", "kind": "gate", "ring_only": False},
-        {"address": "21", "name": "Tor 1", "kind": "gate_door", "ring_only": True},
+        {"address": "210", "name": "Haustür", "kind": "door"},
+        {"address": "230", "name": "Tor 1", "kind": "gate"},
+        {"address": "21", "name": "Tor 1", "kind": "gate_door"},
     ],
 }
 RING = {
@@ -96,7 +96,7 @@ def sent(monkeypatch):
     def call(method, params=None):
         out.append((method, params))
         return {"result": "OK"}
-    monkeypatch.setattr(doorentry, "kodi_call", call)
+    monkeypatch.setattr(doorentry.kodi_api, "kodi_call", call)
     return out
 
 
@@ -143,7 +143,7 @@ class TestCommands:
         assert sent == []
 
     def test_unreachable_kodi_is_reported(self, ctx, monkeypatch):
-        monkeypatch.setattr(doorentry, "kodi_call", lambda *a: {"error": {"message": "down"}})
+        monkeypatch.setattr(doorentry.kodi_api, "kodi_call", lambda *a: {"error": {"message": "down"}})
         q = press(ctx, "door:open:210")
         assert q.answer.await_args.kwargs["text"] == panel.t("door_kodi_failed")
 
@@ -153,12 +153,8 @@ class TestDoorPage:
         press(ctx, "door:menu")
         page = ctx.bot.named("edit_message_text")[0]
         assert callbacks(page["reply_markup"]) == [
-            "door:open:210", "door:open:230", "door:live:210", "door:snap:210", "door:live:21", "door:snap:21",
+            "door:open:210", "door:open:230", "door:open:21", "door:live:210", "door:snap:210", "door:live:21", "door:snap:21",
             "door:stop", "ha:back"]
-
-    def test_gate_door_is_offered_while_it_rings(self, ctx):
-        doorentry.LAST_STATUS["ringing"] = "21"
-        assert "door:open:21" in callbacks(door_ui.build_door_markup(doorentry.status()))
 
     def test_page_without_status_asks_the_addon(self, ctx, sent, monkeypatch):
         doorentry.LAST_STATUS.clear()
@@ -248,12 +244,12 @@ class TestAnswers:
         assert ctx.bot.calls == []
 
     def test_only_errors_of_own_requests_are_shown(self, ctx, sent):
-        error = ("doorentry_error", {"action": "open", "lock": "21", "error": "not_ringing"})
+        error = ("doorentry_error", {"action": "open", "lock": "21", "error": "not_connected"})
         events(ctx, error)
         assert ctx.bot.calls == []
         press(ctx, "door:open:21")
         events(ctx, error)
-        assert ctx.bot.named("send_message")[0]["text"] == panel.t("door_error_not_ringing")
+        assert ctx.bot.named("send_message")[0]["text"] == panel.t("door_error_not_connected")
 
     def test_broken_picture_does_not_raise(self, ctx, sent):
         press(ctx, "door:snap:21")

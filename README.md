@@ -497,11 +497,19 @@ Notes:
   hidden.
 - `DOORENTRY_ENABLED` accepts `true` or `false` and defaults to `false`. It adds a
   🚪 Doors page to the Home Assistant page, for the separate `service.doorentry` Kodi
-  addon (BTicino Classe 300X door entry, version 0.2.44 or later): open doors, show a
+  addon (BTicino Classe 300X door entry, version 0.2.48 or later): open doors, show a
   door station on the TV, fetch a picture. When someone rings, the bot posts a message
   with the visitor's picture and buttons for the live view and the doors. **Everyone in
   the `STARTUP_CHAT_ID` chat can open the doors**; the buttons are refused in any other
   chat, private ones included.
+- With `HA_WEBAPP_URL` set and the Main Mini App configured (see *HTTPS for the Home
+  Assistant Mini App*), the doors page and the ring message also get `📱 Live on the phone`:
+  a Mini App with the live picture and the door buttons (the addon has to run on the
+  same device as the bot). No further setup in `@BotFather` is needed. Members of the
+  `STARTUP_CHAT_ID` chat may use it; its **administrators** can also list, invite and remove
+  the users of the installation (Door Entry cloud). For that the addon has to remember the
+  cloud password. If Telegram does not tell the bot who is a member, make the bot an
+  administrator of the group.
 - `TELEGRAM_LOCAL_MODE=1` enables support for a local `telegram-bot-api` server, which is required if the bot should download Telegram uploads larger than 20 MB.
 - `TELEGRAM_BASE_URL` optionally overrides the Telegram API endpoint, for example `http://127.0.0.1:8081/bot`.
 - `TELEGRAM_BASE_FILE_URL` optionally overrides the Telegram file endpoint, for example `http://127.0.0.1:8081/file/bot`.

@@ -15,8 +15,9 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from kodibot.config import CFG
 from kodibot.core import doorentry
+from kodibot.core import homeassistant as ha
 from kodibot.telegram import state as S
-from kodibot.telegram.ha_ui import _edit_or_send_ha_message
+from kodibot.telegram.ha_ui import _edit_or_send_ha_message, build_main_mini_app_url
 from kodibot.telegram.i18n import t
 from kodibot.telegram.panel import send_toast_message
 from kodibot.telegram.rate import delete_message_if_present, telegram_request
@@ -29,7 +30,7 @@ REQUEST_SECONDS = 60  # an answer of the addon later than this is not ours any m
 RING_MAX_SECONDS = 180  # a ring whose end got lost (Kodi restarted meanwhile)
 KEEP_RINGS = 3  # ring messages that stay in the chat
 ERROR_TOAST_SECONDS = 10
-KNOWN_ERRORS = ("not_ringing", "not_connected", "no_image")
+KNOWN_ERRORS = ("not_connected", "no_image")
 COMMANDS = {"open": doorentry.open_door, "live": doorentry.live, "snap": doorentry.snapshot}
 # command -> action the addon names in its errors
 ACTIONS = {"open": "open", "live": "live", "snap": "snapshot"}
@@ -62,9 +63,15 @@ def _lock_row(lock):
     return [InlineKeyboardButton(f"🔓 {_lock_name(lock)}", callback_data=f"door:open:{lock.get('address')}")]
 
 
-def build_door_markup(status):
-    gates_open = bool(status.get("ringing") or status.get("call"))
-    rows = [_lock_row(lock) for lock in status.get("locks") or () if gates_open or not lock.get("ring_only")]
+def _app_rows(bot_username, station=""):
+    """Button to the Mini App. It is the bot's Main Mini App (the only kind that opens from a group)."""
+    url = ha.resolve_ha_webapp_url() and build_main_mini_app_url(bot_username, f"door_{station}" if station else "door", "")
+    return [[InlineKeyboardButton(t("door_app_button"), url=url)]] if url else []
+
+
+def build_door_markup(status, bot_username=""):
+    rows = _app_rows(bot_username)
+    rows += [_lock_row(lock) for lock in status.get("locks") or ()]
     for station in status.get("stations") or ():
         address = station.get("address")
         rows.append([
@@ -93,7 +100,7 @@ async def show_door_page(ctx, chat_id, *, edit_message_id=None):
         text += "\n\n" + t("door_no_status")
     elif not status.get("connected"):
         text += "\n\n" + t("door_error_not_connected")
-    await _edit_or_send_ha_message(ctx, chat_id, text, build_door_markup(status), edit_message_id=edit_message_id)
+    await _edit_or_send_ha_message(ctx, chat_id, text, build_door_markup(status, ctx.bot.username), edit_message_id=edit_message_id)
 
 
 # ── Buttons ──────────────────────────────────────────────────────────
@@ -134,8 +141,8 @@ def _ring_text(ring, ended=False):
     return "\n".join([text, *ring["opened"]])
 
 
-def _ring_markup(ring):
-    rows = [[InlineKeyboardButton(t("door_live"), callback_data=f"door:live:{ring['station']}")]]
+def _ring_markup(ring, bot_username=""):
+    rows = _app_rows(bot_username, ring["station"]) + [[InlineKeyboardButton(t("door_live"), callback_data=f"door:live:{ring['station']}")]]
     return InlineKeyboardMarkup(rows + [_lock_row(lock) for lock in ring["locks"]])
 
 
@@ -152,7 +159,7 @@ async def _edit_ring(ctx, chat_id, ring, *, ended=False):
     call, key = ((ctx.bot.edit_message_caption, "caption") if ring["photo"] else (ctx.bot.edit_message_text, "text"))
     await telegram_request(
         call, chat_id=chat_id, message_id=ring["message_id"],
-        reply_markup=_hide_markup() if ended else _ring_markup(ring), **{key: _ring_text(ring, ended)},
+        reply_markup=_hide_markup() if ended else _ring_markup(ring, ctx.bot.username), **{key: _ring_text(ring, ended)},
     )
 
 
@@ -181,7 +188,7 @@ async def _on_ring(ctx, chat_id, data):
         "opened": [], "photo": False, "message_id": None,
     }
     msg = await telegram_request(ctx.bot.send_message, chat_id=chat_id, text=_ring_text(ring),
-                                 reply_markup=_ring_markup(ring))
+                                 reply_markup=_ring_markup(ring, ctx.bot.username))
     ring["message_id"] = msg.message_id
     S.DOOR_RING_MSG_IDS.append(msg.message_id)
     while len(S.DOOR_RING_MSG_IDS) > KEEP_RINGS:
@@ -206,7 +213,7 @@ async def _on_image(ctx, chat_id, data):
         return
     # A second message without a sound; the text one has rung already.
     msg = await telegram_request(ctx.bot.send_photo, chat_id=chat_id, photo=photo, caption=_ring_text(ring),
-                                 reply_markup=_ring_markup(ring), disable_notification=True)
+                                 reply_markup=_ring_markup(ring, ctx.bot.username), disable_notification=True)
     old, ring["message_id"], ring["photo"] = ring["message_id"], msg.message_id, True
     S.DOOR_RING_MSG_IDS.append(msg.message_id)
     if old in S.DOOR_RING_MSG_IDS:

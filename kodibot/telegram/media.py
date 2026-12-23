@@ -21,6 +21,7 @@ from kodibot.telegram.ha_webapp_routes import (
     _request_origin,
     _ha_webapp_base_url,
     _validate_webapp_payload,
+    _handle_door_page,
     _handle_ha_color_page,
     _handle_ha_color_state,
     _handle_ha_color_apply,
@@ -813,6 +814,16 @@ class _MediaRequestHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_bytes(self, status: int, content_type: str, body: bytes, headers=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
     def _read_json_body(self, max_bytes: int = 32768):
         try:
             length = int(self.headers.get("Content-Length") or "0")
@@ -829,6 +840,7 @@ class _MediaRequestHandler(SimpleHTTPRequestHandler):
     _request_origin = _request_origin
     _ha_webapp_base_url = _ha_webapp_base_url
     _validate_webapp_payload = _validate_webapp_payload
+    _handle_door_page = _handle_door_page
     _handle_ha_color_page = _handle_ha_color_page
     _handle_ha_color_state = _handle_ha_color_state
     _handle_ha_color_apply = _handle_ha_color_apply
@@ -963,6 +975,9 @@ class _MediaRequestHandler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if req_path == "/app/door":
+                self._handle_door_page()
+                return
             if req_path == "/app/ha-color":
                 self._handle_ha_color_page()
                 return
@@ -979,6 +994,10 @@ class _MediaRequestHandler(SimpleHTTPRequestHandler):
     def do_POST(self):
         try:
             req_path = urlparse(self.path).path
+            if req_path.startswith("/app/door/"):
+                from kodibot.telegram.door_webapp import handle_door_api  # it needs kodi_api, which needs us
+                handle_door_api(self, req_path.removeprefix("/app/door/"))
+                return
             if req_path == "/app/ha-color/state":
                 self._handle_ha_color_state()
                 return

@@ -1,5 +1,5 @@
 import logging
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from kodibot.config import CFG
 from kodibot.core import homeassistant as ha
@@ -60,7 +60,20 @@ def _validate_webapp_payload(self):
     return payload, parsed
 
 
+def _handle_door_page(self):
+    if not CFG.doorentry_enabled:
+        self._send_html(404, "<!doctype html><html><body></body></html>")
+        return
+    from kodibot.telegram.door_webapp import build_door_webapp_html  # it needs kodi_api, which needs media
+    self._send_html(200, build_door_webapp_html())
+
+
 def _handle_ha_color_page(self):
+    # A bot has one Main Mini App; its buttons to the doors carry the start parameter "door…".
+    start = parse_qs(urlparse(self.path).query).get("tgWebAppStartParam", [""])[0]
+    if CFG.doorentry_enabled and start.startswith("door"):
+        _handle_door_page(self)
+        return
     if not ha.ha_available():
         self._send_html(
             503,
