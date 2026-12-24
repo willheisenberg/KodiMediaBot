@@ -21,7 +21,7 @@ import dataclasses
 import subprocess
 
 from kodibot.core import doorentry
-from kodibot.telegram import door_ui, door_webapp, ha_webapp_routes, media
+from kodibot.telegram import door_ui, door_webapp, ha_webapp_routes, i18n, media
 from kodibot.telegram import state as S
 
 GROUP = -1001234567890
@@ -183,6 +183,14 @@ def test_status_tells_who_may_manage(app):
     app.answer = Answer(body={"ok": True, "users": True, "stations": []})
     assert app.post("status", token=app.login(1))[1]["users"] is False
     assert app.post("status", token=app.login(2))[1]["users"] is True
+
+
+def test_names_follow_the_language_of_the_bot(app, monkeypatch):
+    app.answer = Answer(body={"ok": True, "stations": [{"address": "210", "name": "Haustür"}],
+                              "locks": [{"address": "230", "name": "Tor 1", "kind": "gate"}]})
+    monkeypatch.setattr(i18n, "LANG", "en")
+    body = app.post("status", token=app.login(1))[1]
+    assert body["stations"][0]["name"] == "Front door" and body["locks"][0]["name"] == "Gate 1"
 
 
 def test_addon_does_not_answer(app):

@@ -18,7 +18,7 @@ from kodibot.core import doorentry
 from kodibot.core import homeassistant as ha
 from kodibot.telegram import state as S
 from kodibot.telegram.ha_ui import _edit_or_send_ha_message, build_main_mini_app_url
-from kodibot.telegram.i18n import t
+from kodibot.telegram.i18n import door_name, t
 from kodibot.telegram.panel import send_toast_message
 from kodibot.telegram.rate import delete_message_if_present, telegram_request
 
@@ -55,7 +55,7 @@ def _take_request(action, address):
 # ── Markup ───────────────────────────────────────────────────────────
 def _lock_name(lock):
     kind = lock.get("kind")
-    name = lock.get("name") or lock.get("address") or lock.get("lock") or "?"
+    name = door_name(str(lock.get("name") or lock.get("address") or lock.get("lock") or "?"))
     return t(f"door_{kind}", name=name) if kind in ("gate", "gate_door") else name
 
 
@@ -74,9 +74,10 @@ def build_door_markup(status, bot_username=""):
     rows += [_lock_row(lock) for lock in status.get("locks") or ()]
     for station in status.get("stations") or ():
         address = station.get("address")
+        name = door_name(str(station.get("name") or address))
         rows.append([
-            InlineKeyboardButton(f"📺 {station.get('name')}", callback_data=f"door:live:{address}"),
-            InlineKeyboardButton(f"📷 {station.get('name')}", callback_data=f"door:snap:{address}"),
+            InlineKeyboardButton(f"📺 {name}", callback_data=f"door:live:{address}"),
+            InlineKeyboardButton(f"📷 {name}", callback_data=f"door:snap:{address}"),
         ])
     if status:
         rows.append([InlineKeyboardButton(t("door_stop_live"), callback_data="door:stop")])
@@ -176,7 +177,7 @@ async def _on_ring(ctx, chat_id, data):
         except Exception as e:  # e.g. deleted by hand: the new ring matters
             log.info("Old ring message not closed: %s", e)
     station = str(data.get("station") or "")
-    facts = {"station": station, "name": data.get("name") or station, "locks": data.get("locks") or []}
+    facts = {"station": station, "name": door_name(str(data.get("name") or station)), "locks": data.get("locks") or []}
     ring = S.DOOR_RING
     if ring:  # pressed again, or the bus named the right station a moment later
         if ring["station"] != station:
@@ -208,7 +209,7 @@ async def _on_image(ctx, chat_id, data):
     if not data.get("ring"):
         name = next((s.get("name") for s in doorentry.status().get("stations") or ()
                      if s.get("address") == station), station)
-        await telegram_request(ctx.bot.send_photo, chat_id=chat_id, photo=photo, caption=f"📷 {name}",
+        await telegram_request(ctx.bot.send_photo, chat_id=chat_id, photo=photo, caption=f"📷 {door_name(str(name))}",
                                reply_markup=_hide_markup())
         return
     # A second message without a sound; the text one has rung already.

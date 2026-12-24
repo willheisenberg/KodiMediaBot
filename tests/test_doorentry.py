@@ -183,7 +183,7 @@ class TestRing:
     def test_ring_posts_a_message_with_live_view_and_doors(self, ctx):
         events(ctx, ("doorentry_ring", RING))
         msg, = ctx.bot.named("send_message")
-        assert msg["chat_id"] == GROUP and "Tor 1" in msg["text"] and "17:20" in msg["text"]
+        assert msg["chat_id"] == GROUP and "Gate 1" in msg["text"] and "17:20" in msg["text"]
         assert callbacks(msg["reply_markup"]) == ["door:live:21", "door:open:230", "door:open:21"]
 
     def test_first_picture_replaces_the_text_silently(self, ctx):
@@ -201,7 +201,7 @@ class TestRing:
     def test_corrected_station_edits_the_same_message(self, ctx):
         events(ctx, ("doorentry_ring", {**RING, "station": "210", "name": "Haustür"}), ("doorentry_ring", RING))
         assert len(ctx.bot.named("send_message")) == 1
-        assert "Tor 1" in ctx.bot.named("edit_message_text")[0]["text"]
+        assert "Gate 1" in ctx.bot.named("edit_message_text")[0]["text"]
 
     def test_ring_end_takes_the_door_buttons_away(self, ctx):
         events(ctx, ("doorentry_ring", RING), ("doorentry_image", picture(ring=True)),
@@ -237,7 +237,7 @@ class TestAnswers:
         press(ctx, "door:snap:21")
         events(ctx, ("doorentry_image", picture()), ("doorentry_image", picture()))
         photo, = ctx.bot.named("send_photo")
-        assert photo["photo"] == JPEG and "Tor 1" in photo["caption"]
+        assert photo["photo"] == JPEG and "Gate 1" in photo["caption"]
 
     def test_pictures_nobody_asked_for_stay_out_of_the_chat(self, ctx):
         events(ctx, ("doorentry_image", picture()))

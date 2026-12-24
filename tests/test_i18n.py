@@ -35,3 +35,13 @@ def test_localized_asset_uses_language(monkeypatch):
     assert i18n.localized_asset("panel_button_reference.png", "panel_button_reference_de.png").endswith(
         "assets/panel_button_reference_de.png"
     )
+
+
+def test_the_usual_door_names_follow_the_language(monkeypatch):
+    monkeypatch.setattr(i18n, "LANG", "en")
+    assert [i18n.door_name(n) for n in ("Haustür", "Tor 1", "Tor 2", "Fahrstuhl")] == [
+        "Front door", "Gate 1", "Gate 2", "Elevator"]
+    assert [i18n.door_name(n) for n in ("Hintertür Süd", "Torben", "Tor 1 links", "210", "")] == [
+        "Hintertür Süd", "Torben", "Tor 1 links", "210", ""]  # names somebody chose stay as they are
+    monkeypatch.setattr(i18n, "LANG", "de")
+    assert i18n.door_name("Haustür") == "Haustür" and i18n.door_name("Tor 1") == "Tor 1"

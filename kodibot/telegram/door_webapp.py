@@ -18,7 +18,7 @@ from kodibot.config import CFG
 from kodibot.core import doorentry
 from kodibot.telegram import state as S
 from kodibot.telegram.ha_webapp import validate_webapp_init_data
-from kodibot.telegram.i18n import LANG, t
+from kodibot.telegram.i18n import LANG, door_name, t
 from kodibot.telegram.rate import telegram_request
 
 log = logging.getLogger(__name__)
@@ -156,6 +156,8 @@ def handle_door_api(handler, step):
     body = answer.json()
     if step == "status":
         body["users"] = status in ADMINS
+        for item in (*(body.get("stations") or ()), *(body.get("locks") or ())):
+            item["name"] = door_name(str(item.get("name") or item.get("address")))
     handler._send_json(200, body)
 
 

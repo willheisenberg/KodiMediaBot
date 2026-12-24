@@ -1,6 +1,7 @@
 """Small runtime translation layer for Telegram-facing UI text."""
 
 import os
+import re
 
 from kodibot.config import CFG
 
@@ -839,6 +840,17 @@ TEXT = {
 def t(key: str, **kwargs) -> str:
     value = TEXT.get(LANG, TEXT["en"]).get(key, TEXT["en"].get(key, key))
     return value.format(**kwargs) if kwargs else value
+
+
+# The door names come from the doorentry addon's settings. Its usual (German) ones are
+# translated; names somebody chose stay as they are.
+DOOR_NAMES = {"en": {"Haustür": "Front door", "Tor": "Gate", "Fahrstuhl": "Elevator"}}
+
+
+def door_name(name: str) -> str:
+    match = re.fullmatch(r"(\D+?)( \d+)?", name)
+    word = DOOR_NAMES.get(LANG, {}).get(match[1]) if match else None
+    return word + (match[2] or "") if word else name
 
 
 def repeat_mode_label(mode: str) -> str:
