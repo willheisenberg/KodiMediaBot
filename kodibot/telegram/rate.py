@@ -9,7 +9,7 @@ import asyncio
 import logging
 import time
 
-from telegram.error import RetryAfter, TimedOut
+from telegram.error import BadRequest, RetryAfter, TimedOut
 
 from kodibot.telegram import state as S
 
@@ -110,5 +110,31 @@ async def delete_message_if_present(ctx, chat_id, message_id):
         return
     try:
         await telegram_request_delete(ctx.bot.delete_message, chat_id=chat_id, message_id=message_id)
-    except Exception:
-        pass
+    except Exception as e:
+        log.debug("DELETE FAIL chat_id=%s message_id=%s err=%s", chat_id, message_id, e)
+
+
+async def delete_or_strip(ctx, chat_id, message_id):
+    """Delete a message; if Telegram refuses, at least take its buttons away.
+
+    Bots may delete only messages younger than 48 hours.  An older one keeps
+    showing a Hide button that can never work, so it loses the keyboard
+    instead and a person has to remove it.  Returns True when the message is
+    gone (deleted now or already), False when it is still in the chat.
+    """
+    try:
+        await telegram_request_delete(ctx.bot.delete_message, chat_id=chat_id, message_id=message_id)
+        return True
+    except BadRequest as e:
+        if "not found" in str(e).lower():
+            return True
+        log.info("DELETE REFUSED chat_id=%s message_id=%s err=%s", chat_id, message_id, e)
+    except Exception as e:
+        log.info("DELETE FAIL chat_id=%s message_id=%s err=%s", chat_id, message_id, e)
+        return False
+    try:
+        await telegram_request(ctx.bot.edit_message_reply_markup, chat_id=chat_id,
+                               message_id=message_id, reply_markup=None)
+    except Exception as e:
+        log.info("STRIP FAIL chat_id=%s message_id=%s err=%s", chat_id, message_id, e)
+    return False

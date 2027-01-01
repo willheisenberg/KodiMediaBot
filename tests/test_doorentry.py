@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import dataclasses
+import datetime as dt
 import json
 import os
 import sys
@@ -302,3 +303,94 @@ def test_status_event_is_stored_and_callback_errors_are_contained(monkeypatch):
     monkeypatch.setattr(doorentry, "_EVENT_CALLBACK", broken)
     doorentry.handle_event("doorentry_status", STATUS)
     assert doorentry.status() == STATUS
+
+
+class RefusingBot(FakeBot):
+    """Telegram lets bots delete only messages younger than 48 hours."""
+
+    def __getattr__(self, name):
+        if name == "delete_message":
+            async def refuse(**kw):
+                self.calls.append((name, kw))
+                raise door_ui.BadRequest("Message can't be deleted for everyone")
+            return refuse
+        return super().__getattr__(name)
+
+
+class TestRingCleanup:
+    def test_seconds_until_the_next_cleanup(self):
+        tz = dt.timezone(dt.timedelta(hours=1))
+        at = lambda h, m, s=0: dt.datetime(2027, 1, 1, h, m, s, tzinfo=tz)  # noqa: E731
+        assert door_ui.seconds_until((0, 0), at(23, 59, 30)) == 30
+        assert door_ui.seconds_until((0, 0), at(0, 0)) == 24 * 3600
+        assert door_ui.seconds_until((0, 0), at(10, 0)) == 14 * 3600
+        assert door_ui.seconds_until((7, 30), at(7, 0)) == 30 * 60
+
+    def test_cleanup_deletes_every_ring_message_but_a_ringing_one(self, ctx, monkeypatch):
+        saved = []
+        monkeypatch.setattr(door_ui, "save_ui_state", lambda: saved.append(list(S.DOOR_RING_MSG_IDS)))
+        events(ctx, ("doorentry_ring", RING), ("doorentry_ring_end", {"station": "21"}),
+               ("doorentry_ring", RING))
+        ringing = S.DOOR_RING["message_id"]
+
+        asyncio.run(door_ui.cleanup_rings(ctx, GROUP))
+
+        assert [d["message_id"] for d in ctx.bot.named("delete_message")] == [101]
+        assert S.DOOR_RING_MSG_IDS == [ringing]
+        assert saved[-1] == [ringing]
+
+    def test_ring_messages_are_saved_when_they_change(self, ctx, monkeypatch):
+        saved = []
+        monkeypatch.setattr(door_ui, "save_ui_state", lambda: saved.append(list(S.DOOR_RING_MSG_IDS)))
+        events(ctx, ("doorentry_ring", RING), ("doorentry_image", picture(ring=True)))
+        assert saved[-1] == [102]
+        press(ctx, "door:hide")  # message 55 is not tracked: nothing to save
+        S.DOOR_RING_MSG_IDS.append(55)
+        press(ctx, "door:hide")
+        assert saved[-1] == [102]
+
+    def test_hide_on_a_message_too_old_to_delete_takes_its_buttons_away(self, ctx, monkeypatch):
+        monkeypatch.setattr(door_ui, "save_ui_state", lambda: None)
+        ctx.bot = RefusingBot()
+        S.DOOR_RING_MSG_IDS.append(55)
+
+        q = press(ctx, "door:hide")
+
+        strip, = ctx.bot.named("edit_message_reply_markup")
+        assert strip["message_id"] == 55 and strip["reply_markup"] is None
+        q.answer.assert_any_call(text=door_ui.t("too_old_to_delete"), show_alert=True)
+        assert S.DOOR_RING_MSG_IDS == []
+
+    @pytest.mark.parametrize("enabled, clock", [(False, (0, 0)), (True, None)])
+    def test_loop_does_not_run_without_doors_or_time(self, monkeypatch, enabled, clock):
+        cfg = dataclasses.replace(panel.CFG, doorentry_enabled=enabled, door_ring_cleanup_time=clock)
+        monkeypatch.setattr(door_ui, "CFG", cfg)
+        cleaned = []
+        monkeypatch.setattr(door_ui, "cleanup_rings", lambda *a: cleaned.append(a))
+
+        asyncio.run(door_ui.ring_cleanup_loop(SimpleNamespace()))
+
+        assert cleaned == []
+
+    def test_loop_cleans_up_at_the_configured_time(self, monkeypatch):
+        cfg = dataclasses.replace(panel.CFG, doorentry_enabled=True, door_ring_cleanup_time=(0, 0),
+                                  startup_chat_id=GROUP)
+        monkeypatch.setattr(door_ui, "CFG", cfg)
+        slept, cleaned = [], []
+
+        async def fake_sleep(seconds):
+            slept.append(seconds)
+            if len(slept) > 2:
+                raise asyncio.CancelledError
+
+        async def fake_cleanup(app, chat_id):
+            cleaned.append(chat_id)
+
+        monkeypatch.setattr(door_ui.asyncio, "sleep", fake_sleep)
+        monkeypatch.setattr(door_ui, "cleanup_rings", fake_cleanup)
+        monkeypatch.setattr(door_ui, "seconds_until", lambda clock, now: 42)
+
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(door_ui.ring_cleanup_loop(SimpleNamespace()))
+
+        assert slept[0] == 42 and cleaned == [GROUP]

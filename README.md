@@ -351,6 +351,8 @@ services:
       PARTYVIDEO_ENABLED: "false"
       SPEKTRA_ENABLED: "false"
       DOORENTRY_ENABLED: "false"
+      DOOR_RING_CLEANUP_TIME: "00:00"
+      TZ: "Europe/Berlin"
       CEC_HOST: "172.17.0.1"
       DENON_HOST: ""
       DEBUG_WS: "1"
@@ -503,6 +505,12 @@ Notes:
   with the visitor's picture and buttons for the live view and the doors. **Everyone in
   the `STARTUP_CHAT_ID` chat can open the doors**; the buttons are refused in any other
   chat, private ones included.
+- `DOOR_RING_CLEANUP_TIME` is the daily time (`HH:MM`, default `00:00`; `24:00` means the
+  same) at which the bot deletes its ring messages, except one whose ring is still going
+  on. They say "rang at 18:46" without a date, and Telegram lets a bot delete a message
+  only within 48 hours; an older one loses its buttons instead and has to be removed by
+  an admin. Empty or `off` keeps them (only the last three stay in the chat either way).
+  The time is local time: set `TZ` (e.g. `Europe/Berlin`), or the container runs on UTC.
 - With `HA_WEBAPP_URL` set and the Main Mini App configured (see *HTTPS for the Home
   Assistant Mini App*), the doors page and the ring message also get `📱 Live on the phone`:
   a Mini App with the live picture, the station's sound, talking through the phone's

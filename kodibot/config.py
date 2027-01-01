@@ -16,6 +16,22 @@ def _bool_env(key: str, default: bool = False) -> bool:
     return raw in ("1", "true", "yes", "on")
 
 
+def _clock_env(key: str, default: str) -> tuple[int, int] | None:
+    """A daily time as (hour, minute); empty or "off" switches it off, 24:00 is midnight."""
+    raw = os.environ.get(key)
+    raw = (default if raw is None else raw).strip()
+    if raw.lower() in ("", "off"):
+        return None
+    hour, sep, minute = raw.partition(":")
+    if sep and hour.isdigit() and minute.isdigit() and len(minute) == 2:
+        h, m = int(hour), int(minute)
+        if (h, m) == (24, 0):
+            return 0, 0
+        if h < 24 and m < 60:
+            return h, m
+    raise ValueError(f"{key} must be HH:MM (e.g. 00:00) or empty, got {raw!r}")
+
+
 @dataclasses.dataclass(frozen=True)
 class Config:
     # ── Kodi connection ──────────────────────────────────────────────
@@ -126,6 +142,8 @@ class Config:
     # ── Spektra visualization addon (off unless the addon is installed) ──
     spektra_enabled: bool
     doorentry_enabled: bool
+    # Daily (hour, minute) at which ring messages are deleted; None = never.
+    door_ring_cleanup_time: tuple[int, int] | None
 
     # ── Internal tuning ──────────────────────────────────────────────
     kodi_error_log_interval: float
@@ -305,6 +323,7 @@ class Config:
             # Spektra: needs the visualization.spektra addon on the Kodi host
             spektra_enabled=_bool_env("SPEKTRA_ENABLED", False),
             doorentry_enabled=_bool_env("DOORENTRY_ENABLED", False),
+            door_ring_cleanup_time=_clock_env("DOOR_RING_CLEANUP_TIME", "00:00"),
             # Tuning
             kodi_error_log_interval=float(os.environ.get("KODI_ERROR_LOG_INTERVAL", "10")),
             # Radio Browser

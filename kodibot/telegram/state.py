@@ -100,6 +100,7 @@ LIST_RENDER_CACHE = {}
 PANEL_RENDER_CACHE = {}
 LIST_REFRESH_TASK = None
 WS_LISTENER_TASK = None
+DOOR_CLEANUP_TASK = None
 
 # ── Subtitle nachladen ───────────────────────────────────────────────
 # Paths already attached to the currently running file via AddSubtitle,

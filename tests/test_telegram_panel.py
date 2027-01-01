@@ -1054,3 +1054,15 @@ def test_cancel_timeout_tasks_cancels_every_kind():
         return [t.cancelled() for t in tasks]
 
     assert asyncio.run(run()) == [True, True, True, True]
+
+
+def test_ring_message_ids_survive_a_restart(tmp_path, monkeypatch):
+    state_file = tmp_path / "telegram_ui_state.json"
+    monkeypatch.setattr(panel, "CFG", dataclasses.replace(panel.CFG, ui_state_file=str(state_file)))
+    monkeypatch.setattr(panel.S, "DOOR_RING_MSG_IDS", [101, 102])
+
+    panel.save_ui_state()
+    monkeypatch.setattr(panel.S, "DOOR_RING_MSG_IDS", [])
+    panel.load_ui_state()
+
+    assert panel.S.DOOR_RING_MSG_IDS == [101, 102]

@@ -87,6 +87,7 @@ def save_ui_state():
             "prev_bot_id": S.PREV_BOT_ID,
             "last_cleanup_id": S.LAST_CLEANUP_ID,
             "youtube_audio_only": queue_state.YOUTUBE_AUDIO_ONLY,
+            "door_ring_msg_ids": S.DOOR_RING_MSG_IDS,
         }
         parent = os.path.dirname(CFG.ui_state_file)
         if parent:
@@ -136,6 +137,7 @@ def load_ui_state():
             target[int(k)] = v
             chats.add(int(k))
     queue_state.YOUTUBE_AUDIO_ONLY = bool(data.get("youtube_audio_only", False))
+    S.DOOR_RING_MSG_IDS[:] = [int(mid) for mid in data.get("door_ring_msg_ids") or ()]
     log.info("UI state loaded file=%s chats=%d", state_file, len(chats))
     if migrated_from_legacy:
         save_ui_state()

@@ -65,7 +65,7 @@ from kodibot.telegram.panel import (
     refresh_airplay_status_cache,
     refresh_denon_volume_cache,
 )
-from kodibot.telegram.door_ui import on_door_event
+from kodibot.telegram.door_ui import on_door_event, ring_cleanup_loop
 from kodibot.telegram.ha_ui import (
     cancel_ha_menu_timeout,
     arm_ha_menu_timeout,
@@ -1023,6 +1023,7 @@ def run(token: str):
         loop = asyncio.get_running_loop()
         S.LIST_REFRESH_TASK = loop.create_task(list_refresher(app))
         S.WS_LISTENER_TASK = loop.create_task(kodi_api.kodi_ws_listener())
+        S.DOOR_CLEANUP_TASK = loop.create_task(ring_cleanup_loop(app))
     app.post_init = _post_init
 
     async def _post_shutdown(app):
@@ -1034,10 +1035,10 @@ def run(token: str):
         RECONNECT_TASK = None
 
         cancel_timeout_tasks()
-        for task in (S.LIST_REFRESH_TASK, S.WS_LISTENER_TASK):
+        for task in (S.LIST_REFRESH_TASK, S.WS_LISTENER_TASK, S.DOOR_CLEANUP_TASK):
             if task is not None and not task.done():
                 task.cancel()
-        for task in (S.LIST_REFRESH_TASK, S.WS_LISTENER_TASK):
+        for task in (S.LIST_REFRESH_TASK, S.WS_LISTENER_TASK, S.DOOR_CLEANUP_TASK):
             if task is not None:
                 try:
                     await task
@@ -1047,6 +1048,7 @@ def run(token: str):
                     pass
         S.LIST_REFRESH_TASK = None
         S.WS_LISTENER_TASK = None
+        S.DOOR_CLEANUP_TASK = None
         S.PROMPT_TIMEOUT_TASKS.clear()
         S.PENDING_TIMEOUT_TASKS.clear()
         S.IMAGE_GROUPS.clear()

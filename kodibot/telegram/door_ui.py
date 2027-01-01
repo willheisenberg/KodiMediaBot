@@ -8,10 +8,12 @@ import asyncio
 import base64
 import datetime as dt
 import logging
+import math
 import re
 import time
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.error import BadRequest  # noqa: F401  (tests simulate Telegram's refusal with it)
 
 from kodibot.config import CFG
 from kodibot.core import doorentry
@@ -19,8 +21,8 @@ from kodibot.core import homeassistant as ha
 from kodibot.telegram import state as S
 from kodibot.telegram.ha_ui import _edit_or_send_ha_message, build_main_mini_app_url
 from kodibot.telegram.i18n import door_name, t
-from kodibot.telegram.panel import send_toast_message
-from kodibot.telegram.rate import delete_message_if_present, telegram_request
+from kodibot.telegram.panel import save_ui_state, send_toast_message
+from kodibot.telegram.rate import delete_message_if_present, delete_or_strip, telegram_request
 
 log = logging.getLogger(__name__)
 
@@ -118,10 +120,11 @@ async def handle_button(ctx, chat_id, q, cmd):
         await q.answer()
         return
     if step == "hide":
-        if message_id in S.DOOR_RING_MSG_IDS:
-            S.DOOR_RING_MSG_IDS.remove(message_id)
-        await delete_message_if_present(ctx, chat_id, message_id)
-        await q.answer()
+        _forget_ring(message_id)
+        if await delete_or_strip(ctx, chat_id, message_id):
+            await q.answer()
+        else:  # older than 48 hours: Telegram keeps it, only its buttons are gone
+            await q.answer(text=t("too_old_to_delete"), show_alert=True)
         return
     if step == "stop":
         result = await asyncio.to_thread(doorentry.stop_live)
@@ -137,6 +140,19 @@ async def handle_button(ctx, chat_id, q, cmd):
 
 
 # ── Ring message ─────────────────────────────────────────────────────
+# S.DOOR_RING_MSG_IDS goes into the UI state file: the daily cleanup has to
+# find the messages of rings from before a restart too.
+def _track_ring(message_id):
+    S.DOOR_RING_MSG_IDS.append(message_id)
+    save_ui_state()
+
+
+def _forget_ring(message_id):
+    if message_id in S.DOOR_RING_MSG_IDS:
+        S.DOOR_RING_MSG_IDS.remove(message_id)
+        save_ui_state()
+
+
 def _ring_text(ring, ended=False):
     text = t("door_rang" if ended else "door_rings", name=ring["name"], time=ring["time"].strftime("%H:%M"))
     return "\n".join([text, *ring["opened"]])
@@ -191,9 +207,11 @@ async def _on_ring(ctx, chat_id, data):
     msg = await telegram_request(ctx.bot.send_message, chat_id=chat_id, text=_ring_text(ring),
                                  reply_markup=_ring_markup(ring, ctx.bot.username))
     ring["message_id"] = msg.message_id
-    S.DOOR_RING_MSG_IDS.append(msg.message_id)
+    _track_ring(msg.message_id)
     while len(S.DOOR_RING_MSG_IDS) > KEEP_RINGS:
-        await delete_message_if_present(ctx, chat_id, S.DOOR_RING_MSG_IDS.pop(0))
+        oldest = S.DOOR_RING_MSG_IDS[0]
+        _forget_ring(oldest)
+        await delete_or_strip(ctx, chat_id, oldest)
 
 
 async def _on_image(ctx, chat_id, data):
@@ -216,9 +234,8 @@ async def _on_image(ctx, chat_id, data):
     msg = await telegram_request(ctx.bot.send_photo, chat_id=chat_id, photo=photo, caption=_ring_text(ring),
                                  reply_markup=_ring_markup(ring, ctx.bot.username), disable_notification=True)
     old, ring["message_id"], ring["photo"] = ring["message_id"], msg.message_id, True
-    S.DOOR_RING_MSG_IDS.append(msg.message_id)
-    if old in S.DOOR_RING_MSG_IDS:
-        S.DOOR_RING_MSG_IDS.remove(old)
+    _track_ring(msg.message_id)
+    _forget_ring(old)
     await delete_message_if_present(ctx, chat_id, old)
 
 
@@ -272,3 +289,41 @@ def on_door_event(name, data):
     if not CFG.doorentry_enabled or name not in HANDLERS or S.APP_INSTANCE is None or S.MAIN_LOOP is None:
         return
     asyncio.run_coroutine_threadsafe(process_event(S.APP_INSTANCE, name, dict(data)), S.MAIN_LOOP)
+
+
+# ── Daily cleanup ────────────────────────────────────────────────────
+# A ring message says "rang at 18:46" without a date, so it is gone by the
+# next day (DOOR_RING_CLEANUP_TIME, 00:00 by default).  Daily also keeps every
+# message younger than the 48 hours in which Telegram lets a bot delete it.
+def seconds_until(clock, now):
+    """Seconds from ``now`` (aware, local) to the next ``clock`` = (hour, minute)."""
+    target = now.replace(hour=clock[0], minute=clock[1], second=0, microsecond=0)
+    if target <= now:
+        target += dt.timedelta(days=1)
+    return math.ceil((target - now).total_seconds())
+
+
+async def cleanup_rings(ctx, chat_id):
+    """Delete every ring message except the one of a ring still in progress."""
+    async with S.DOOR_LOCK:
+        ringing = S.DOOR_RING["message_id"] if S.DOOR_RING else None
+        old = [mid for mid in S.DOOR_RING_MSG_IDS if mid != ringing]
+        for mid in old:
+            await delete_or_strip(ctx, chat_id, mid)
+        S.DOOR_RING_MSG_IDS[:] = [mid for mid in S.DOOR_RING_MSG_IDS if mid == ringing]
+        save_ui_state()
+        log.info("DOOR cleanup chat_id=%s removed=%d", chat_id, len(old))
+
+
+async def ring_cleanup_loop(app):
+    """Runs for the bot's lifetime when doors and a cleanup time are configured."""
+    clock = CFG.door_ring_cleanup_time
+    if not (CFG.doorentry_enabled and clock):
+        return
+    while True:
+        await asyncio.sleep(seconds_until(clock, dt.datetime.now().astimezone()))
+        try:
+            await cleanup_rings(app, CFG.startup_chat_id)
+        except Exception as e:
+            log.warning("DOOR cleanup failed: %s", e)
+        await asyncio.sleep(1)  # never twice within the same minute
